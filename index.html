@@ -17,10 +17,6 @@
 <body>
   <!-- Верхняя панель переключения для ПК -->
   <div class="demo-toolbar">
-    <div id="apiBadge" class="api-badge">
-      <span class="status-dot"></span>
-      <span id="apiStatusText">Проверка сервера 127.0.0.1:8000...</span>
-    </div>
     <button class="toolbar-btn" onclick="openAuthScreen('screen-login')">Экран 1: Вход</button>
     <button class="toolbar-btn" onclick="openAuthScreen('screen-register')">Экран 2: Регистрация</button>
     <button class="toolbar-btn" onclick="switchTab('screen-home', 0)">Экран 3: Главная</button>
@@ -60,10 +56,7 @@
       <span id="toastText">Успешно!</span>
       <a id="toastLink" href="#" target="_blank" style="color: var(--neon-green); font-size: 12px; display: none;">Отвязать ↗</a>
     </div>
-
-    <!-- ==========================================================
-         ЭКРАН 1: ВХОД
-         ========================================================== -->
+         <!-- ЭКРАН 1: ВХОД -->
     <div id="screen-login" class="screen auth-bg-login">
       <div class="auth-top">
         <div class="auth-subcontrol">SubControl</div>
@@ -255,12 +248,12 @@
 
         <div class="cal-month-row">
           <button class="cal-month-trigger" onclick="openYearCalendarModal()">
-            <span id="calendarMonthLabel">Ноябрь 2026</span>
+            <span id="calendarMonthLabel">Декабрь 2026</span>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="6 9 12 15 18 9"/>
             </svg>
           </button>
-          <button id="calTodayBtn" class="cal-today-chip" onclick="jumpToToday()">Сегодня • 18</button>
+          <button id="calTodayBtn" class="cal-today-chip" onclick="jumpToToday()">Сегодня • 23</button>
         </div>
 
         <div class="calendar-ribbon-viewport" id="calendarScrollViewport">
@@ -273,7 +266,7 @@
         <div id="selectedDayBanner" class="selected-day-banner"></div>
 
         <div class="section-head" style="margin-bottom: 14px;">
-          <h4 id="calendarListTitle" class="calendar-list-title">Списания в ноябре</h4>
+          <h4 id="calendarListTitle" class="calendar-list-title">Списания в декабре</h4>
           <span id="calendarTotalText" class="calendar-total-pill">1 886 ₽</span>
         </div>
 
