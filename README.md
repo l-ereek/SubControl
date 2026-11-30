@@ -1,6 +1,5 @@
 <div align="center">
 <img src="assets/Image_5tcj8o5tcj8o5tcj.jpg" alt="SubControl Icon" width="110" />
-# 🌱 SubControl
 
 **Идеальный сервис для расставаний… с ненужными подписками**
 
