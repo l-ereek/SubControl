@@ -1,8 +1,5 @@
 <div align="center">
 
-<!-- Если загрузите иконку в репозиторий (например, в assets/icon.png), раскомментируйте строку ниже -->
-<!-- <img src="assets/icon.png" alt="SubControl Icon" width="110" /> -->
-
 # 🌱 SubControl
 
 **Идеальный сервис для расставаний… с ненужными подписками**
@@ -10,9 +7,9 @@
 ![Status](https://img.shields.io/badge/статус-MVP-0A6245?style=for-the-badge)
 ![Python](https://img.shields.io/badge/Python-3.10+-157A5C?style=for-the-badge&logo=python&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-00B87C?style=for-the-badge&logo=sqlite&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-ready-0A6245?style=for-the-badge&logo=docker&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-ready-0A6245?style=for-the-badge&logo=docker&logoColor=whit)
 
-[Открыть MVP](https://your-mvp-link.example) • [О проекте](#-о-проекте) • [Функционал](#-возможности-mvp) • [Запуск](#-быстрый-старт) • [Команда](#-команда)
+[Открыть MVP](https://l-ereek.github.io/SubControl/) • [О проекте](#-о-проекте) • [Функционал](#-возможности-mvp) • [Запуск](#-быстрый-старт) • [Команда](#-команда)
 
 </div>
 
