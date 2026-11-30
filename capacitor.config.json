@@ -1,0 +1,21 @@
+{
+  "appId": "ru.dstu.subcontrol",
+  "appName": "SubControl",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0A0D14"
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#0A0D14"
+    },
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#07221D",
+      "showSpinner": false,
+      "androidScaleType": "CENTER_CROP"
+    }
+  }
+}

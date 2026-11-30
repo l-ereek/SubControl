@@ -1827,3 +1827,93 @@ body {
     border-color: #38F28A;
     color: #38F28A;
 }
+
+
+/* ==========================================================
+   АДАПТАЦИЯ ПОД НАТИВНОЕ ANDROID-ПРИЛОЖЕНИЕ (CAPACITOR) И PWA
+   ========================================================== */
+.limit-warn-card {
+    background: rgba(255, 179, 0, 0.10);
+    border: 1px solid rgba(255, 179, 0, 0.35);
+    border-radius: 14px;
+    padding: 11px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+    color: #FDE68A;
+}
+
+@media (max-width: 480px) {
+    html, body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg-obsidian);
+    }
+    body {
+        padding: 0;
+        display: block;
+    }
+    .demo-toolbar,
+    .status-bar,
+    .home-indicator {
+        display: none !important;
+    }
+    .phone-frame {
+        width: 100%;
+        height: 100vh;
+        height: 100dvh;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+    }
+    .app-pad {
+        padding: calc(18px + env(safe-area-inset-top, 0px)) 20px calc(92px + env(safe-area-inset-bottom, 0px));
+    }
+    .auth-top {
+        padding-top: calc(28px + env(safe-area-inset-top, 0px));
+    }
+    .auth-top.compact {
+        padding-top: calc(22px + env(safe-area-inset-top, 0px));
+        min-height: 165px;
+    }
+    .bottom-nav {
+        height: auto;
+        padding: 10px 8px calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+    .toast {
+        top: calc(14px + env(safe-area-inset-top, 0px));
+    }
+}
+
+body.is-native {
+    padding: 0;
+    display: block;
+    background: var(--bg-obsidian);
+}
+body.is-native .demo-toolbar,
+body.is-native .status-bar,
+body.is-native .home-indicator {
+    display: none !important;
+}
+body.is-native .phone-frame {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+}
+body.is-native .app-pad {
+    padding: calc(18px + env(safe-area-inset-top, 0px)) 20px calc(92px + env(safe-area-inset-bottom, 0px));
+}
+body.is-native .bottom-nav {
+    height: auto;
+    padding: 10px 8px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+body.is-native .toast {
+    top: calc(14px + env(safe-area-inset-top, 0px));
+}

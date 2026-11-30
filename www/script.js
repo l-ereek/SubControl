@@ -1,6 +1,15 @@
-const API_BASE = "http://127.0.0.1:8000";
-const STORAGE_KEY = "subcontrol_state_v3";
+const STORAGE_KEY = "subcontrol_state_v4";
 const TODAY_ISO = "2026-11-18";
+
+const IS_NATIVE_APP = Boolean(
+  (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) ||
+  window.location.protocol === "capacitor:" ||
+  window.location.protocol === "file:"
+);
+
+// Автоопределение API: в APK и на file:// работаем 100% автономно без сетевых задержек;
+// при запуске через Python/Docker (http/https) пробуем текущий origin (/api/...).
+const API_BASE = IS_NATIVE_APP ? "" : window.location.origin;
 
 let isBackendOnline = false;
 
@@ -20,9 +29,21 @@ const MONTH_PREP = [
 ];
 
 const DEFAULT_STATE = {
+  user: {
+    email: "olga@student.dstu.ru",
+    full_name: "Ольга Работнова",
+    initials: "ОР"
+  },
   savedMonth: 5886,
   savedYear: 4350,
   isPremium: false,
+  settings: {
+    push_enabled: true,
+    trial_timer_enabled: true,
+    limit_control_enabled: true,
+    notify_hours_before: 48,
+    monthly_limit_rub: 3000
+  },
   cards: [
     { id: "c-1", bank: "Сбер", last4: "9012", note: "Основная" },
     { id: "c-2", bank: "Т-Банк", last4: "4821", note: "Для подписок" },
@@ -49,13 +70,17 @@ const DEFAULT_STATE = {
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("subcontrol_state_v3");
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.subscriptions) && Array.isArray(parsed.history)) {
-        if (!Array.isArray(parsed.cards))
-            parsed.cards = JSON.parse(JSON.stringify(DEFAULT_STATE.cards));
-        return parsed;
+        return {
+          ...JSON.parse(JSON.stringify(DEFAULT_STATE)),
+          ...parsed,
+          user: { ...DEFAULT_STATE.user, ...(parsed.user || {}) },
+          settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) },
+          cards: Array.isArray(parsed.cards) ? parsed.cards : JSON.parse(JSON.stringify(DEFAULT_STATE.cards))
+        };
       }
     }
   } catch (e) {}
@@ -71,7 +96,7 @@ function saveState() {
 let localState = loadState();
 let selectedDateIso = TODAY_ISO;
 let viewYear = 2026;
-let viewMonth = 11;
+let viewMonth = 10; // Ноябрь (0-based), совпадает с TODAY_ISO = 2026-11-18
 let modalYear = 2026;
 
 const COL_W = 48;
@@ -109,6 +134,7 @@ function getBillingDay(sub) {
   return 18;
 }
 
+let toastTimer = null;
 function showToast(msg, linkUrl = null) {
   const box = document.getElementById("toastBox");
   const txt = document.getElementById("toastText");
@@ -125,7 +151,8 @@ function showToast(msg, linkUrl = null) {
     }
   }
   box.classList.add("show");
-  setTimeout(() => box.classList.remove("show"), 4200);
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => box.classList.remove("show"), 4200);
 }
 
 function switchTab(screenId, navIndex) {
@@ -157,7 +184,9 @@ function openAuthScreen(screenId) {
   if (nav) nav.style.display = "none";
 }
 
-// календарь
+// ==========================================================
+// КАЛЕНДАРЬ
+// ==========================================================
 function getEventsForMonth(year, monthIdx) {
   const maxDay = daysInMonth(year, monthIdx);
   const events = [];
@@ -568,8 +597,57 @@ function setupCalendarScrollInteractions() {
   });
 }
 
-// профиль
-function updateSliderUI(input, labelId, suffix, formatNum = false) {
+// ==========================================================
+// ПРОФИЛЬ И НАСТРОЙКИ
+// ==========================================================
+function syncSettingsToBackend() {
+  if (!isBackendOnline || !API_BASE) return;
+  fetch(`${API_BASE}/api/profile/settings`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(localState.settings)
+  }).catch(() => {});
+}
+
+function applySettingsToUI() {
+  const s = localState.settings || DEFAULT_STATE.settings;
+  const setToggle = (id, on) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle("on", Boolean(on));
+  };
+  setToggle("togPush", s.push_enabled);
+  setToggle("togTrial", s.trial_timer_enabled);
+  setToggle("togLimit", s.limit_control_enabled);
+
+  const rHours = document.getElementById("rangeHours");
+  const rLimit = document.getElementById("rangeLimit");
+  if (rHours) {
+    rHours.value = s.notify_hours_before || 48;
+    updateSliderUI(rHours, "lblHours", " ч", false, false);
+  }
+  if (rLimit) {
+    rLimit.value = s.monthly_limit_rub || 3000;
+    updateSliderUI(rLimit, "lblLimit", " ₽", true, false);
+  }
+
+  const btn = document.getElementById("premiumBtn");
+  if (btn) {
+    if (localState.isPremium) {
+      btn.innerText = "✓ Тариф «Без рекламы» активен";
+      btn.style.background = "#00E676";
+    } else {
+      btn.innerText = "Без рекламы за 99 ₽";
+      btn.style.background = "";
+    }
+  }
+
+  const nameEl = document.getElementById("profileName");
+  const initEl = document.getElementById("profileInitials");
+  if (nameEl && localState.user?.full_name) nameEl.innerText = localState.user.full_name;
+  if (initEl && localState.user?.initials) initEl.innerText = localState.user.initials;
+}
+
+function updateSliderUI(input, labelId, suffix, formatNum = false, persist = true) {
   if (!input) return;
   const min = parseFloat(input.min);
   const max = parseFloat(input.max);
@@ -583,26 +661,69 @@ function updateSliderUI(input, labelId, suffix, formatNum = false) {
     const shownVal = formatNum ? val.toLocaleString("ru-RU") : val;
     lbl.innerText = `${shownVal}${suffix}`;
   }
+
+  if (persist) {
+    if (!localState.settings) localState.settings = { ...DEFAULT_STATE.settings };
+    if (input.id === "rangeHours") localState.settings.notify_hours_before = Math.round(val);
+    if (input.id === "rangeLimit") localState.settings.monthly_limit_rub = Math.round(val);
+    saveState();
+    syncSettingsToBackend();
+    renderFromLocalState();
+  }
 }
 
-// загрузка
+// ==========================================================
+// ЗАГРУЗКА И РЕНДЕР ДАННЫХ
+// ==========================================================
+function renderFromLocalState() {
+  const monthly = localState.subscriptions.reduce((acc, s) => acc + s.price, 0);
+  renderDashboard(
+    monthly,
+    monthly * 12,
+    localState.savedMonth,
+    localState.savedYear,
+    localState.subscriptions
+  );
+}
+
 async function refreshData() {
   const badge = document.getElementById("apiBadge");
   const statusTxt = document.getElementById("apiStatusText");
 
+  if (IS_NATIVE_APP || !API_BASE) {
+    isBackendOnline = false;
+    if (badge) badge.classList.add("offline");
+    if (statusTxt) statusTxt.innerText = "Автономный режим приложения";
+    renderFromLocalState();
+    return;
+  }
+
   try {
-    const res = await fetch(`${API_BASE}/api/dashboard`);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+    const res = await fetch(`${API_BASE}/api/dashboard`, { signal: controller.signal });
+    clearTimeout(timer);
     if (!res.ok) throw new Error("Server offline");
     const data = await res.json();
 
     isBackendOnline = true;
     if (badge) badge.classList.remove("offline");
-    if (statusTxt) statusTxt.innerText = "Подключено к Python FastAPI (127.0.0.1:8000)";
+    if (statusTxt) statusTxt.innerText = "Подключено к Python FastAPI";
 
     localState.subscriptions = data.subscriptions.map(s => ({
       ...s,
       billing_day: getBillingDay(s)
     }));
+    localState.savedMonth = data.saved_this_month_rub;
+    localState.savedYear = data.saved_this_year_rub;
+    localState.isPremium = !data.show_ads;
+    if (Array.isArray(data.cards)) localState.cards = data.cards;
+    if (Array.isArray(data.history)) localState.history = data.history;
+    if (data.settings) localState.settings = { ...localState.settings, ...data.settings };
+
+    saveState();
+    renderProfileCards();
+    applySettingsToUI();
     renderDashboard(
       data.monthly_total_rub,
       data.yearly_forecast_rub,
@@ -613,10 +734,8 @@ async function refreshData() {
   } catch (e) {
     isBackendOnline = false;
     if (badge) badge.classList.add("offline");
-    if (statusTxt) statusTxt.innerText = "Автономный демо-режим (сервер не запущен)";
-
-    const monthly = localState.subscriptions.reduce((acc, s) => acc + s.price, 0);
-    renderDashboard(monthly, monthly * 12, localState.savedMonth, localState.savedYear, localState.subscriptions);
+    if (statusTxt) statusTxt.innerText = "Автономный режим (память устройства)";
+    renderFromLocalState();
   }
 }
 
@@ -642,7 +761,8 @@ function renderDashboard(monthly, yearly, savedMonth, savedYear, subs) {
 
   const trialBox = document.getElementById("urgentTrialContainer");
   if (trialBox) {
-    const urgent = subs.find(s => s.is_trial);
+    const showTrials = localState.settings?.trial_timer_enabled !== false;
+    const urgent = showTrials ? subs.find(s => s.is_trial) : null;
     if (urgent) {
       trialBox.innerHTML = `
         <div class="trial-alert-card">
@@ -660,25 +780,45 @@ function renderDashboard(monthly, yearly, savedMonth, savedYear, subs) {
     }
   }
 
+  const limitBox = document.getElementById("limitWarnContainer");
+  if (limitBox) {
+    const limitOn = localState.settings?.limit_control_enabled !== false;
+    const limitRub = localState.settings?.monthly_limit_rub || 3000;
+    if (limitOn && monthly > limitRub) {
+      limitBox.innerHTML = `
+        <div class="limit-warn-card">
+          <span>Лимит ${limitRub.toLocaleString("ru-RU")} ₽/мес превышен на ${(monthly - limitRub).toLocaleString("ru-RU")} ₽</span>
+          <button class="cancel-btn-red" style="color:#FDE68A;" onclick="switchTab('screen-profile', 3)">Лимит</button>
+        </div>
+      `;
+    } else {
+      limitBox.innerHTML = "";
+    }
+  }
+
   const listEl = document.getElementById("subscriptionsList");
   if (listEl) {
-    listEl.innerHTML = subs.map(s => `
-      <div class="sub-item">
-        <div class="sub-left">
-          <div class="sub-icon" style="background: ${s.color_hex || '#2563EB'};">${s.icon_code || 'SC'}</div>
-          <div>
-            <div class="sub-name">${s.name}</div>
-            <div class="sub-meta">${s.card_name} • до ${formatDateShort(s.next_payment_date)}</div>
+    if (!subs.length) {
+      listEl.innerHTML = `<div class="timeline-empty-state">Активных подписок нет — вы под полным контролем!</div>`;
+    } else {
+      listEl.innerHTML = subs.map(s => `
+        <div class="sub-item">
+          <div class="sub-left">
+            <div class="sub-icon" style="background: ${s.color_hex || '#2563EB'};">${s.icon_code || 'SC'}</div>
+            <div>
+              <div class="sub-name">${s.name}</div>
+              <div class="sub-meta">${s.card_name} • до ${formatDateShort(s.next_payment_date)}</div>
+            </div>
+          </div>
+          <div class="sub-right">
+            <div class="sub-price">${s.price} ₽</div>
+            <button class="sub-action-link ${s.is_trial || s.is_zombie ? 'danger' : ''}" onclick="cancelSubscription(${s.id})">
+              ${s.is_trial ? 'Отменить триал' : (s.is_zombie ? 'Зомби • Отвязать' : 'Отключить')}
+            </button>
           </div>
         </div>
-        <div class="sub-right">
-          <div class="sub-price">${s.price} ₽</div>
-          <button class="sub-action-link ${s.is_trial || s.is_zombie ? 'danger' : ''}" onclick="cancelSubscription(${s.id})">
-            ${s.is_trial ? 'Отменить триал' : (s.is_zombie ? 'Зомби • Отвязать' : 'Отключить')}
-          </button>
-        </div>
-      </div>
-    `).join("");
+      `).join("");
+    }
   }
 
   renderCalendarScreen(false);
@@ -694,33 +834,97 @@ function formatDateShort(iso) {
   return parts.length === 3 ? `${parts[2]}.${parts[1]}` : iso;
 }
 
-//действия
+// ==========================================================
+// ДЕЙСТВИЯ: ОТМЕНА, ЛОКАЛЬНЫЙ SMS-ПАРСЕР, ШАБЛОНЫ, КАРТЫ
+// ==========================================================
 async function cancelSubscription(subId) {
-  if (isBackendOnline) {
-    const res = await fetch(`${API_BASE}/api/subscriptions/${subId}/cancel`, { method: "POST" });
-    if (res.ok) {
-      const data = await res.json();
-      showToast(data.message, data.redirect_deeplink);
-      refreshData();
-      return;
-    }
+  if (isBackendOnline && API_BASE) {
+    try {
+      const res = await fetch(`${API_BASE}/api/subscriptions/${subId}/cancel`, { method: "POST" });
+      if (res.ok) {
+        const data = await res.json();
+        showToast(data.message, data.redirect_deeplink);
+        refreshData();
+        return;
+      }
+    } catch (e) {}
   }
+
   const idx = localState.subscriptions.findIndex(s => s.id === subId);
   if (idx !== -1) {
     const removed = localState.subscriptions.splice(idx, 1)[0];
     localState.savedMonth += removed.price;
     localState.savedYear += removed.price;
     saveState();
+    hapticImpact();
     showToast(`«${removed.name}» отключена! Сберегли +${removed.price} ₽`, removed.cancel_deeplink);
-    refreshData();
+    renderFromLocalState();
   }
 }
-
-
 
 function fillDemoSMS() {
   const input = document.getElementById("smsInput");
   if (input) input.value = "СберБанк: Списание 1р Карта *9012 IVI TRIAL. Пробный период 7 дней.";
+}
+
+function parseSmsLocally(text) {
+  const amountMatch = text.match(/(\d{1,5})\s*(?:р|руб|₽|RUB)/i);
+  let price = amountMatch ? parseInt(amountMatch[1], 10) : 299;
+
+  const cardMatch = text.match(/\*(\d{4})/);
+  const cardMask = cardMatch ? `*${cardMatch[1]}` : "*9012";
+
+  const upper = text.toUpperCase();
+  let bankName = "Сбер";
+  if (upper.includes("Т-БАНК") || upper.includes("TINKOFF") || upper.includes("ТИНЬКОФ") || cardMask === "*4821") {
+    bankName = "Т-Банк";
+  } else if (upper.includes("АЛЬФА") || upper.includes("ALFA") || cardMask === "*1104") {
+    bankName = "Альфа";
+  } else if (upper.includes("ВТБ") || upper.includes("VTB")) {
+    bankName = "ВТБ";
+  } else if (upper.includes("ОЗОН") || upper.includes("OZON")) {
+    bankName = "Озон";
+  }
+
+  const known = [
+    { keys: ["YANDEX", "ЯНДЕКС", "ПЛЮС", "КИНОПОИСК"], name: "Яндекс Плюс", link: "https://plus.yandex.ru/my", icon: "Я", color: "#EF4444" },
+    { keys: ["IVI", "ИВИ"], name: "ИВИ Trial", link: "https://www.ivi.ru/profile/subscriptions", icon: "И", color: "#EA003D" },
+    { keys: ["TELEGRAM", "TG"], name: "Telegram Premium", link: "https://t.me/PremiumBot", icon: "TG", color: "#38BDF8" },
+    { keys: ["VK", "ВК МУЗЫКА", "ВКОНТАКТЕ"], name: "ВК Музыка", link: "https://id.vk.com/account/#/services", icon: "VK", color: "#2563EB" },
+    { keys: ["MTS", "МТС", "KION"], name: "МТС Premium", link: "https://premium.mts.ru/", icon: "МТС", color: "#E11D48" },
+    { keys: ["SBERPRIME", "СБЕРПРАЙМ", "OKKO", "ОККО"], name: "СберПрайм", link: "https://www.sberbank.com/sberprime", icon: "СБ", color: "#00E676" },
+    { keys: ["SPOTIFY", "СПОТИФАЙ"], name: "Spotify", link: "https://www.spotify.com/account/", icon: "SP", color: "#1DB954" }
+  ];
+
+  let matched = { name: "Подписка (СМС)", link: "https://subcontrol.ru", icon: "SC", color: "#059669" };
+  for (const svc of known) {
+    if (svc.keys.some(k => upper.includes(k))) {
+      matched = svc;
+      break;
+    }
+  }
+
+  const isTrial = price <= 10 || upper.includes("ПРОБН") || upper.includes("TRIAL") || upper.includes("ТРИАЛ");
+  if (isTrial && price <= 10) price = 399;
+
+  const { year, monthIdx, day } = parseIso(TODAY_ISO);
+  const dt = new Date(year, monthIdx, day + (isTrial ? 7 : 30));
+  const nextIso = makeIso(dt.getFullYear(), dt.getMonth(), dt.getDate());
+
+  return {
+    id: Date.now(),
+    name: isTrial && !matched.name.toLowerCase().includes("trial") ? `${matched.name} (триал)` : matched.name,
+    price,
+    card_name: `${bankName} ${cardMask}`,
+    next_payment_date: nextIso,
+    billing_day: dt.getDate(),
+    is_trial: isTrial,
+    trial_hours_left: isTrial ? 72 : null,
+    is_zombie: false,
+    cancel_deeplink: matched.link,
+    icon_code: matched.icon,
+    color_hex: matched.color
+  };
 }
 
 async function handleParseSMS() {
@@ -733,37 +937,28 @@ async function handleParseSMS() {
     return;
   }
 
-  if (isBackendOnline) {
-    const res = await fetch(`${API_BASE}/api/subscriptions/parse-sms`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sms_text: text })
-    });
-    if (res.ok) {
-      const data = await res.json();
-      showToast(`Распознано из СМС: ${data.parsed_data.service_name} (${data.parsed_data.price_rub} ₽)`);
-      input.value = "";
-      switchTab("screen-home", 0);
-      return;
-    }
+  if (isBackendOnline && API_BASE) {
+    try {
+      const res = await fetch(`${API_BASE}/api/subscriptions/parse-sms`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sms_text: text })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        showToast(`Распознано из СМС: ${data.parsed_data.service_name} (${data.parsed_data.price_rub} ₽)`);
+        input.value = "";
+        switchTab("screen-home", 0);
+        return;
+      }
+    } catch (e) {}
   }
 
-  localState.subscriptions.unshift({
-    id: Date.now(),
-    name: "ИВИ Trial (СМС)",
-    price: 399,
-    card_name: "Сбер *9012",
-    next_payment_date: "2026-11-24",
-    billing_day: 24,
-    is_trial: true,
-    trial_hours_left: 72,
-    is_zombie: false,
-    cancel_deeplink: "https://www.ivi.ru/profile/subscriptions",
-    icon_code: "И",
-    color_hex: "#EF4444"
-  });
+  const parsedSub = parseSmsLocally(text);
+  localState.subscriptions.unshift(parsedSub);
   saveState();
-  showToast("Распознано из СМС: ИВИ Trial (399 ₽)");
+  hapticImpact();
+  showToast(`Распознано из СМС: ${parsedSub.name} (${parsedSub.price} ₽)`);
   input.value = "";
   switchTab("screen-home", 0);
 }
@@ -778,7 +973,7 @@ const TEMPLATE_CATALOG = {
 };
 
 let activeTemplatePreset = null;
-let selectedModalCard = getUserCardLabels()[0];
+let selectedModalCard = "Сбер *9012";
 
 function addOneMonthIso(iso) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -840,7 +1035,7 @@ function pickQuickBank(bankName) {
   hapticImpact();
 }
 
-function submitCardModal() {
+async function submitCardModal() {
   const bank = (document.getElementById("cardBankInput")?.value || "").trim();
   const last4 = (document.getElementById("cardLast4Input")?.value || "").replace(/\D/g, "");
   const note = (document.getElementById("cardNoteInput")?.value || "").trim();
@@ -854,13 +1049,24 @@ function submitCardModal() {
     return;
   }
 
+  const newCard = { id: `c-${Date.now()}`, bank, last4, note };
+
+  if (isBackendOnline && API_BASE) {
+    try {
+      const res = await fetch(`${API_BASE}/api/cards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bank, last4, note })
+      });
+      if (res.ok) {
+        const created = await res.json();
+        if (created.id) newCard.id = String(created.id);
+      }
+    } catch (e) {}
+  }
+
   if (!Array.isArray(localState.cards)) localState.cards = [];
-  localState.cards.push({
-    id: `c-${Date.now()}`,
-    bank,
-    last4,
-    note
-  });
+  localState.cards.push(newCard);
 
   saveState();
   closeCardModal();
@@ -868,15 +1074,19 @@ function submitCardModal() {
   showToast(`Карта ${bank} *${last4} добавлена`);
 }
 
-function deleteUserCard(cardId) {
+async function deleteUserCard(cardId) {
   if (!Array.isArray(localState.cards)) return;
-  const idx = localState.cards.findIndex(c => c.id === cardId);
+  const idx = localState.cards.findIndex(c => String(c.id) === String(cardId));
   if (idx === -1) return;
 
   const removed = localState.cards.splice(idx, 1)[0];
   saveState();
   renderProfileCards();
   showToast(`Карта ${removed.bank} *${removed.last4} удалена`);
+
+  if (isBackendOnline && API_BASE) {
+    fetch(`${API_BASE}/api/cards/${encodeURIComponent(cardId)}`, { method: "DELETE" }).catch(() => {});
+  }
 }
 
 function renderModalCardPills() {
@@ -959,7 +1169,7 @@ function closeSubModal() {
   if (modal) modal.classList.remove("open");
 }
 
-function submitSubModal() {
+async function submitSubModal() {
   const connectDate = (document.getElementById("subConnectDate")?.value || TODAY_ISO).trim();
   const billingDate = (document.getElementById("subBillingDate")?.value || addOneMonthIso(connectDate)).trim();
   const billingDay = parseIso(billingDate).day || 18;
@@ -989,7 +1199,7 @@ function submitSubModal() {
     colorHex = "#059669";
   }
 
-  localState.subscriptions.push({
+  const newSub = {
     id: Date.now(),
     name,
     price,
@@ -1002,44 +1212,124 @@ function submitSubModal() {
     cancel_deeplink: link,
     icon_code: iconCode,
     color_hex: colorHex
-  });
+  };
 
+  if (isBackendOnline && API_BASE) {
+    try {
+      const res = await fetch(`${API_BASE}/api/subscriptions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newSub)
+      });
+      if (res.ok) {
+        const created = await res.json();
+        if (created.subscription_id) newSub.id = created.subscription_id;
+      }
+    } catch (e) {}
+  }
+
+  localState.subscriptions.push(newSub);
   saveState();
   closeSubModal();
   showToast(`Подписка «${name}» добавлена (${selectedModalCard})`);
   switchTab("screen-home", 0);
 }
 
-function handleLogin() {
-  showToast("Добро пожаловать в SubControl, Ольга!");
+async function handleLogin() {
+  const email = (document.getElementById("loginEmail")?.value || "").trim();
+  const password = (document.getElementById("loginPass")?.value || "").trim();
+
+  if (isBackendOnline && API_BASE && email && password) {
+    try {
+      const res = await fetch(`${API_BASE}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.user) {
+          localState.user = data.user;
+          saveState();
+          applySettingsToUI();
+        }
+        showToast(data.message || "Добро пожаловать в SubControl!");
+        switchTab("screen-home", 0);
+        return;
+      }
+    } catch (e) {}
+  }
+
+  showToast(`Добро пожаловать в SubControl, ${localState.user?.full_name?.split(" ")[0] || "Ольга"}!`);
   switchTab("screen-home", 0);
 }
 
-function handleRegister() {
+async function handleRegister() {
+  const email = (document.getElementById("regEmail")?.value || "").trim();
+  const phone = (document.getElementById("regPhone")?.value || "").trim();
+  const password = (document.getElementById("regPass")?.value || "").trim();
+  const confirm = (document.getElementById("regConfirm")?.value || "").trim();
+
+  if (password && confirm && password !== confirm) {
+    showToast("Пароли не совпадают");
+    return;
+  }
+
+  if (isBackendOnline && API_BASE && email && password) {
+    try {
+      await fetch(`${API_BASE}/api/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          phone: phone || "+7 (999) 000-00-00",
+          password,
+          confirm_password: confirm || password,
+          full_name: localState.user?.full_name || "Пользователь SubControl"
+        })
+      });
+    } catch (e) {}
+  }
+
   showToast("Аккаунт создан! Защита бюджета включена.");
   switchTab("screen-home", 0);
 }
 
 function toggleSwitch(el) {
   el.classList.toggle("on");
+  const isOn = el.classList.contains("on");
+  if (!localState.settings) localState.settings = { ...DEFAULT_STATE.settings };
+
+  if (el.id === "togPush") localState.settings.push_enabled = isOn;
+  if (el.id === "togTrial") localState.settings.trial_timer_enabled = isOn;
+  if (el.id === "togLimit") localState.settings.limit_control_enabled = isOn;
+
+  saveState();
+  syncSettingsToBackend();
+  renderFromLocalState();
   hapticImpact();
   showToast("Настройки уведомлений сохранены");
 }
 
 async function upgradePremium() {
-  if (isBackendOnline) {
-    await fetch(`${API_BASE}/api/profile/upgrade-premium`, { method: "POST" });
-  }
-  const btn = document.getElementById("premiumBtn");
-  if (btn) {
-    btn.innerText = "✓ Тариф «Без рекламы» активен";
-    btn.style.background = "#00E676";
+  localState.isPremium = true;
+  saveState();
+  applySettingsToUI();
+
+  if (isBackendOnline && API_BASE) {
+    fetch(`${API_BASE}/api/profile/upgrade-premium`, { method: "POST" }).catch(() => {});
   }
   showToast("Реклама успешно отключена!");
 }
 
-//инициализация при загрузке
+// ==========================================================
+// ИНИЦИАЛИЗАЦИЯ ПРИ ЗАГРУЗКЕ
+// ==========================================================
 function initApp() {
+  if (IS_NATIVE_APP) {
+    document.body.classList.add("is-native");
+  }
+
   if (tg && tg.initDataUnsafe) {
     tg.ready();
     tg.expand();
@@ -1052,18 +1342,16 @@ function initApp() {
       const u = tg.initDataUnsafe.user;
       const fullName = [u.first_name, u.last_name].filter(Boolean).join(" ") || "Ольга Работнова";
       const initials = fullName.split(" ").map(p => p[0]).join("").toUpperCase().slice(0, 2);
-      const nameEl = document.getElementById("profileName");
-      const initEl = document.getElementById("profileInitials");
-      if (nameEl) nameEl.innerText = fullName;
-      if (initEl) initEl.innerText = initials;
+      localState.user = { ...localState.user, full_name: fullName, initials };
     }
   }
 
-  const rHours = document.getElementById("rangeHours");
-  const rLimit = document.getElementById("rangeLimit");
-  if (rHours) updateSliderUI(rHours, "lblHours", " ч");
-  if (rLimit) updateSliderUI(rLimit, "lblLimit", " ₽", true);
+  // Регистрация Service Worker для PWA (только в браузере по http/https, не в Capacitor)
+  if (!IS_NATIVE_APP && "serviceWorker" in navigator && (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
 
+  applySettingsToUI();
   renderProfileCards();
   setupCalendarScrollInteractions();
   refreshData();

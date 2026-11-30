@@ -1,0 +1,9 @@
+node_modules/
+android/
+data/
+__pycache__/
+*.pyc
+*.db
+.env
+SubControl-MVP.apk
+.DS_Store
