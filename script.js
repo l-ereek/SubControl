@@ -1,6 +1,6 @@
 const API_BASE = "http://127.0.0.1:8000";
 const STORAGE_KEY = "subcontrol_state_v3";
-const TODAY_ISO = "2026-11-18"; // Сегодня: 18 ноября 2026
+const TODAY_ISO = "2026-11-18";
 
 let isBackendOnline = false;
 
@@ -71,7 +71,7 @@ function saveState() {
 let localState = loadState();
 let selectedDateIso = TODAY_ISO;
 let viewYear = 2026;
-let viewMonth = 10; // 0-indexed: 10 = Ноябрь
+let viewMonth = 11;
 let modalYear = 2026;
 
 const COL_W = 48;
@@ -157,9 +157,7 @@ function openAuthScreen(screenId) {
   if (nav) nav.style.display = "none";
 }
 
-/* ==========================================================
-   КАЛЕНДАРЬ: события месяца, лента дат, ветки и окно года
-   ========================================================== */
+// календарь
 function getEventsForMonth(year, monthIdx) {
   const maxDay = daysInMonth(year, monthIdx);
   const events = [];
@@ -570,9 +568,7 @@ function setupCalendarScrollInteractions() {
   });
 }
 
-/* ==========================================================
-   ПРОФИЛЬ: слайдеры
-   ========================================================== */
+// профиль
 function updateSliderUI(input, labelId, suffix, formatNum = false) {
   if (!input) return;
   const min = parseFloat(input.min);
@@ -589,9 +585,7 @@ function updateSliderUI(input, labelId, suffix, formatNum = false) {
   }
 }
 
-/* ==========================================================
-   ЗАГРУЗКА И РЕНДЕР ДАННЫХ
-   ========================================================== */
+// загрузка
 async function refreshData() {
   const badge = document.getElementById("apiBadge");
   const statusTxt = document.getElementById("apiStatusText");
@@ -700,9 +694,7 @@ function formatDateShort(iso) {
   return parts.length === 3 ? `${parts[2]}.${parts[1]}` : iso;
 }
 
-/* ==========================================================
-   ДЕЙСТВИЯ ПОЛЬЗОВАТЕЛЯ
-   ========================================================== */
+//действия
 async function cancelSubscription(subId) {
   if (isBackendOnline) {
     const res = await fetch(`${API_BASE}/api/subscriptions/${subId}/cancel`, { method: "POST" });
@@ -790,7 +782,7 @@ let selectedModalCard = getUserCardLabels()[0];
 
 function addOneMonthIso(iso) {
   const [y, m, d] = iso.split("-").map(Number);
-  const nextMonthIndex = m; // m уже 1..12, значит это следующий месяц (0-indexed)
+  const nextMonthIndex = m;
   const targetYear = y + Math.floor(nextMonthIndex / 12);
   const targetMonth = nextMonthIndex % 12;
   const maxDay = daysInMonth(targetYear, targetMonth);
@@ -1046,9 +1038,7 @@ async function upgradePremium() {
   showToast("Реклама успешно отключена!");
 }
 
-/* ==========================================================
-   ИНИЦИАЛИЗАЦИЯ ПРИ ЗАГРУЗКЕ
-   ========================================================== */
+//инициализация при загрузке
 function initApp() {
   if (tg && tg.initDataUnsafe) {
     tg.ready();
