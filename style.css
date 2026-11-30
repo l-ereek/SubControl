@@ -1,6 +1,3 @@
-/* ==========================================================
-   SubControl — Dark FinTech Minimal (Палитра по макету Figma)
-   ========================================================== */
 :root {
     --bg-obsidian: #0A0D14;
     --bg-card: #121824;
@@ -42,7 +39,7 @@ body {
     padding: 16px;
 }
 
-/* Верхняя панель управления прототипом на ПК */
+/* Верхняя панель для управления общей штуки-стр*/
 .demo-toolbar {
     display: flex;
     align-items: center;
@@ -867,7 +864,7 @@ body {
 }
 
 .calendar-total-pill {
-    font-size: 13px !important;
+    font-size: 25px !important;
     color: #5EEAD4 !important;
 }
 
@@ -926,7 +923,7 @@ body {
 .node-price {
     font-size: 15px;
     font-weight: 600;
-    color: #5EEAD4;
+    color: #00E676;;
 }
 
 .node-price.trial {
