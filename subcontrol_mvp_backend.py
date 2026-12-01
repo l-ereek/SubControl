@@ -1,20 +1,23 @@
 """
-SubControl MVP — Backend API (FastAPI + SQLite)
-Синхронизирован с актуальным фронтендом в папке www/ (index.html, style.css, script.js).
+SubControl — Backend API (FastAPI + SQLite)
+Синхронизирован с www/ (index.html, style.css, script.js):
+- Чистый старт без демо-подписок и фейковых цифр
+- Реальные даты (datetime.now)
+- Гостевой режим + привязка к Google-аккаунту с переносом локальных данных
+- Редактирование профиля
+- Подписка на SubControl Без рекламы (99 ₽/мес) автоматически добавляется в список подписок
 
 Запуск локально:
     pip install -r requirements.txt
     uvicorn subcontrol_mvp_backend:app --reload --port 8000
-
-Документация Swagger UI:
-    http://127.0.0.1:8000/docs
 """
 
+import calendar
 from datetime import datetime, timedelta
 import os
 import re
 import sqlite3
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -27,9 +30,9 @@ WWW_DIR = os.path.join(BASE_DIR, "www")
 DB_PATH = os.environ.get("SUBCONTROL_DB_PATH", os.path.join(BASE_DIR, "subcontrol_mvp.db"))
 
 app = FastAPI(
-    title="SubControl MVP API",
-    description="Бэкенд сервиса учёта подписок, контроля Free Trials и защиты бюджета",
-    version="1.1.0",
+    title="SubControl API",
+    description="Бэкенд сервиса учёта подписок, контроля триалов и напоминаний о списаниях",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -41,50 +44,82 @@ app.add_middleware(
 )
 
 
+def today_iso() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def add_one_month_iso(iso_date: str) -> str:
+    dt = datetime.strptime(iso_date, "%Y-%m-%d")
+    year = dt.year + (dt.month // 12)
+    month = (dt.month % 12) + 1
+    max_day = calendar.monthrange(year, month)[1]
+    return f"{year:04d}-{month:02d}-{min(dt.day, max_day):02d}"
+
+
+def compute_initials(name: str) -> str:
+    parts = [p for p in (name or "").strip().split() if p]
+    if not parts:
+        return "Г"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[1][0]).upper()
+
+
 # =====================================================================
 # 1. СХЕМЫ ДАННЫХ (Pydantic Models)
 # =====================================================================
 
 class LoginRequest(BaseModel):
-    email: str = Field(..., example="olga@student.dstu.ru")
-    password: str = Field(..., example="subcontrol2026")
+    email: str
+    password: str
 
 
 class RegisterRequest(BaseModel):
-    email: str = Field(..., example="olga@student.dstu.ru")
-    password: str = Field(..., example="subcontrol2026")
-    confirm_password: str = Field(..., example="subcontrol2026")
-    phone: str = Field("+7 (999) 123-45-67", example="+7 (999) 123-45-67")
-    full_name: str = Field("Ольга Работнова", example="Ольга Работнова")
+    email: str
+    password: str
+    confirm_password: str
+    phone: str = ""
+    full_name: str = "Пользователь"
+
+
+class GoogleLinkRequest(BaseModel):
+    google_email: str
+    full_name: str = ""
+    state_snapshot: Optional[Dict[str, Any]] = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_color: Optional[str] = None
 
 
 class SubscriptionCreate(BaseModel):
-    name: str = Field(..., example="Яндекс Плюс")
-    category: str = Field("Развлечения", example="Кино и музыка")
-    price: int = Field(..., gt=0, example=399)
-    card_name: str = Field("Сбер *9012", example="Сбер *9012")
-    connected_date: str = Field("2026-11-18", example="2026-11-18")
-    next_payment_date: str = Field("2026-12-18", example="2026-12-18")
+    name: str
+    category: str = "Развлечения"
+    price: int = Field(..., gt=0)
+    card_name: str = "Без карты"
+    connected_date: Optional[str] = None
+    next_payment_date: Optional[str] = None
     billing_day: Optional[int] = Field(None, ge=1, le=31)
-    is_trial: bool = Field(False)
-    trial_hours_left: Optional[int] = Field(None)
-    inactive_days: int = Field(0)
-    cancel_deeplink: str = Field("https://subcontrol.ru")
-    icon_code: str = Field("SC")
-    color_hex: str = Field("#059669")
+    is_trial: bool = False
+    trial_hours_left: Optional[int] = None
+    inactive_days: int = 0
+    is_own_service: bool = False
+    cancel_deeplink: str = "https://subcontrol.ru"
+    icon_code: str = "SC"
+    color_hex: str = "#059669"
 
 
 class CardCreate(BaseModel):
-    bank: str = Field(..., example="Т-Банк")
-    last4: str = Field(..., min_length=4, max_length=4, example="4821")
-    note: str = Field("", example="Для подписок")
+    bank: str
+    last4: str = Field(..., min_length=4, max_length=4)
+    note: str = ""
 
 
 class SMSParseRequest(BaseModel):
-    sms_text: str = Field(
-        ...,
-        example="СберБанк: Списание 399р Карта *9012 YANDEX PLUS. Следующий платеж через 30 дней.",
-    )
+    sms_text: str
 
 
 class UserSettingsUpdate(BaseModel):
@@ -98,7 +133,7 @@ class UserSettingsUpdate(BaseModel):
 
 
 # =====================================================================
-# 2. БАЗА ДАННЫХ И МИГРАЦИИ (синхронизировано с www/script.js)
+# 2. БАЗА ДАННЫХ (чистый старт без демо-подписок и фейковых цифр)
 # =====================================================================
 
 def get_db():
@@ -130,12 +165,15 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             email TEXT UNIQUE NOT NULL,
             password TEXT NOT NULL,
-            phone TEXT,
+            phone TEXT DEFAULT '',
             full_name TEXT NOT NULL,
             initials TEXT NOT NULL,
+            avatar_color TEXT DEFAULT '#0E6A5A',
+            google_linked INTEGER DEFAULT 0,
+            google_email TEXT DEFAULT '',
             is_premium INTEGER DEFAULT 0,
-            saved_month INTEGER DEFAULT 5886,
-            saved_year INTEGER DEFAULT 4350,
+            saved_month INTEGER DEFAULT 0,
+            saved_year INTEGER DEFAULT 0,
             push_enabled INTEGER DEFAULT 1,
             trial_timer_enabled INTEGER DEFAULT 1,
             limit_control_enabled INTEGER DEFAULT 1,
@@ -165,12 +203,13 @@ def init_db():
             category TEXT NOT NULL,
             price INTEGER NOT NULL,
             card_name TEXT NOT NULL,
-            connected_date TEXT DEFAULT '2026-11-18',
+            connected_date TEXT NOT NULL,
             next_payment_date TEXT NOT NULL,
-            billing_day INTEGER DEFAULT 18,
+            billing_day INTEGER NOT NULL,
             is_trial INTEGER DEFAULT 0,
             trial_hours_left INTEGER,
             inactive_days INTEGER DEFAULT 0,
+            is_own_service INTEGER DEFAULT 0,
             is_active INTEGER DEFAULT 1,
             cancel_deeplink TEXT NOT NULL,
             icon_code TEXT NOT NULL,
@@ -204,77 +243,38 @@ def init_db():
         )
     """)
 
-    # Мягкая миграция, если осталась старая subcontrol_mvp.db
+    # Мягкая миграция, если осталась старая БД
+    _ensure_column(cur, "users", "avatar_color", "TEXT DEFAULT '#0E6A5A'")
+    _ensure_column(cur, "users", "google_linked", "INTEGER DEFAULT 0")
+    _ensure_column(cur, "users", "google_email", "TEXT DEFAULT ''")
     _ensure_column(cur, "users", "limit_control_enabled", "INTEGER DEFAULT 1")
     _ensure_column(cur, "users", "monthly_limit_rub", "INTEGER DEFAULT 3000")
     _ensure_column(cur, "bank_cards", "note", "TEXT DEFAULT ''")
-    _ensure_column(cur, "subscriptions", "connected_date", "TEXT DEFAULT '2026-11-18'")
-    _ensure_column(cur, "subscriptions", "billing_day", "INTEGER DEFAULT 18")
+    _ensure_column(cur, "subscriptions", "connected_date", "TEXT DEFAULT ''")
+    _ensure_column(cur, "subscriptions", "billing_day", "INTEGER DEFAULT 1")
+    _ensure_column(cur, "subscriptions", "is_own_service", "INTEGER DEFAULT 0")
 
+    # Создаём пустой гостевой профиль по умолчанию (0 подписок, 0 карт, 0 ₽)
     cur.execute("SELECT COUNT(*) FROM users")
     if cur.fetchone()[0] == 0:
         cur.execute("""
             INSERT INTO users (
-                email, password, phone, full_name, initials,
-                is_premium, saved_month, saved_year,
+                email, password, phone, full_name, initials, avatar_color,
+                google_linked, google_email, is_premium, saved_month, saved_year,
                 push_enabled, trial_timer_enabled, limit_control_enabled,
                 zombie_detector_enabled, notify_hours_before, monthly_limit_rub, zombie_days_threshold
-            ) VALUES (?, ?, ?, ?, ?, 0, 5886, 4350, 1, 1, 1, 1, 48, 3000, 14)
-        """, ("olga@student.dstu.ru", "subcontrol2026", "+7 (999) 123-45-67", "Ольга Работнова", "ОР"))
-        user_id = cur.lastrowid
+            ) VALUES ('guest@local', '', '', 'Гость', 'Г', '#0E6A5A', 0, '', 0, 0, 0, 1, 1, 1, 1, 48, 3000, 14)
+        """)
 
-        cards = [
-            (user_id, "Сбер", "*9012", "Сбер *9012", "Основная"),
-            (user_id, "Т-Банк", "*4821", "Т-Банк *4821", "Для подписок"),
-            (user_id, "Альфа", "*1104", "Альфа *1104", "Запасная"),
-        ]
-        cur.executemany(
-            "INSERT INTO bank_cards (user_id, bank_name, card_mask, label, note) VALUES (?, ?, ?, ?, ?)",
-            cards,
-        )
-
-        # 5 подписок (1 886 ₽/мес) — совпадают с www/script.js
-        demo_subs = [
-            (user_id, "ВК Музыка", "Кино и музыка", 199, "Альфа *1104", "2026-09-17", "2026-11-17", 17,
-             0, None, 26, 1, "https://id.vk.com/account/#/services", "VK", "#2563EB"),
-            (user_id, "ИВИ Trial", "Кино и музыка", 399, "Т-Банк *4821", "2026-11-11", "2026-11-18", 18,
-             1, 28, 0, 1, "https://www.ivi.ru/profile/subscriptions", "И", "#EF4444"),
-            (user_id, "МТС Premium", "Связь и софт", 590, "Сбер *9012", "2026-09-19", "2026-11-19", 19,
-             0, None, 5, 1, "https://premium.mts.ru/", "МТС", "#E11D48"),
-            (user_id, "Telegram Premium", "Связь и софт", 299, "Т-Банк *4821", "2026-10-21", "2026-11-21", 21,
-             0, None, 0, 1, "https://t.me/PremiumBot", "TG", "#38BDF8"),
-            (user_id, "Яндекс Плюс", "Экосистемы", 399, "Сбер *9012", "2026-09-25", "2026-11-25", 25,
-             0, None, 2, 1, "https://plus.yandex.ru/my", "Я", "#EF4444"),
-        ]
-        cur.executemany("""
-            INSERT INTO subscriptions (
-                user_id, name, category, price, card_name, connected_date, next_payment_date, billing_day,
-                is_trial, trial_hours_left, inactive_days, is_active,
-                cancel_deeplink, icon_code, color_hex
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, demo_subs)
-
-        demo_history = [
-            (user_id, "ВК Музыка", 199, "Альфа *1104", "2026-11-17", "paid"),
-            (user_id, "ВК Музыка", 199, "Альфа *1104", "2026-10-17", "paid"),
-            (user_id, "МТС Premium", 590, "Сбер *9012", "2026-10-19", "paid"),
-            (user_id, "Telegram Premium", 299, "Т-Банк *4821", "2026-10-21", "paid"),
-            (user_id, "Яндекс Плюс", 399, "Сбер *9012", "2026-10-25", "paid"),
-            (user_id, "ВК Музыка", 199, "Альфа *1104", "2026-09-17", "paid"),
-            (user_id, "МТС Premium", 590, "Сбер *9012", "2026-09-19", "paid"),
-            (user_id, "Яндекс Плюс", 399, "Сбер *9012", "2026-09-25", "paid"),
-        ]
-        cur.executemany(
-            "INSERT INTO payment_history (user_id, name, price, card_name, date, status) VALUES (?, ?, ?, ?, ?, ?)",
-            demo_history,
-        )
-
-        demo_templates = [
+    # Каталог пресетов сервисов для быстрого добавления
+    cur.execute("SELECT COUNT(*) FROM templates")
+    if cur.fetchone()[0] == 0:
+        catalog_templates = [
             ("Яндекс Плюс", "Популярные", 399, 0, "Кинопоиск, Музыка, кэшбэк баллами", "https://plus.yandex.ru/my", "Я", "#EF4444"),
             ("Telegram Premium", "Популярные", 299, 0, "Расшифровка ГС, быстрая загрузка", "https://t.me/PremiumBot", "TG", "#38BDF8"),
             ("ВК Музыка", "Студентам (-50%)", 99, 1, "Спецтариф по студ. билету (-50%)", "https://id.vk.com/account/#/services", "VK", "#2563EB"),
             ("СберПрайм", "Студентам (-50%)", 149, 1, "Окко, Звук и доставка для 18–25 лет", "https://www.sberbank.com/sberprime", "СБ", "#00E676"),
-            ("Иви", "Кино и музыка", 399, 0, "Фильмы и сериалы • Триал 30 дней", "https://www.ivi.ru/profile/subscriptions", "ivi", "#EA003D"),
+            ("Иви", "Кино и музыка", 399, 0, "Фильмы и сериалы", "https://www.ivi.ru/profile/subscriptions", "ivi", "#EA003D"),
             ("МТС Premium", "Связь и софт", 249, 0, "50 ГБ интернета, кинотеатр KION", "https://premium.mts.ru/", "МТС", "#E11D48"),
         ]
         cur.executemany("""
@@ -282,7 +282,7 @@ def init_db():
                 name, category, price, is_student_offer, description,
                 cancel_deeplink, icon_code, color_hex
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, demo_templates)
+        """, catalog_templates)
 
     conn.commit()
     conn.close()
@@ -292,7 +292,7 @@ init_db()
 
 
 # =====================================================================
-# 3. АВТОРИЗАЦИЯ
+# 3. АВТОРИЗАЦИЯ И ПРИВЯЗКА GOOGLE-АККАУНТА
 # =====================================================================
 
 @app.post("/api/auth/login", tags=["Авторизация"])
@@ -305,12 +305,16 @@ def login(payload: LoginRequest, db: sqlite3.Connection = Depends(get_db)):
     return {
         "status": "ok",
         "message": f"Добро пожаловать в SubControl, {user['full_name']}!",
-        "token": f"subcontrol-jwt-token-user-{user['id']}",
+        "token": f"subcontrol-token-user-{user['id']}",
         "user": {
             "id": user["id"],
             "email": user["email"],
+            "phone": user["phone"] or "",
             "full_name": user["full_name"],
             "initials": user["initials"],
+            "avatar_color": user["avatar_color"] or "#0E6A5A",
+            "google_linked": bool(user["google_linked"]),
+            "google_email": user["google_email"] or "",
             "is_premium": bool(user["is_premium"]),
         },
     }
@@ -321,9 +325,7 @@ def register(payload: RegisterRequest, db: sqlite3.Connection = Depends(get_db))
     if payload.password != payload.confirm_password:
         raise HTTPException(status_code=400, detail="Пароли не совпадают")
 
-    parts = payload.full_name.strip().split()
-    initials = "".join([p[0].upper() for p in parts[:2]]) if parts else "SC"
-
+    initials = compute_initials(payload.full_name)
     cur = db.cursor()
     try:
         cur.execute("""
@@ -338,13 +340,111 @@ def register(payload: RegisterRequest, db: sqlite3.Connection = Depends(get_db))
     return {
         "status": "ok",
         "message": "Регистрация успешно завершена",
-        "token": f"subcontrol-jwt-token-user-{new_id}",
+        "token": f"subcontrol-token-user-{new_id}",
         "user_id": new_id,
     }
 
 
+@app.post("/api/auth/link-google", tags=["Авторизация"])
+def link_google_account(payload: GoogleLinkRequest, db: sqlite3.Connection = Depends(get_db)):
+    """Привязывает Google-аккаунт и переносит локальные данные гостя в SQLite."""
+    email = payload.google_email.strip().lower()
+    if not email or "@" not in email:
+        raise HTTPException(status_code=400, detail="Некорректный Google Email")
+
+    display_name = payload.full_name.strip() or email.split("@")[0]
+    initials = compute_initials(display_name)
+    cur = db.cursor()
+
+    cur.execute("SELECT * FROM users WHERE google_email = ? OR email = ?", (email, email))
+    existing = cur.fetchone()
+    if existing:
+        user_id = existing["id"]
+        cur.execute("""
+            UPDATE users
+            SET google_linked = 1, google_email = ?, full_name = ?, initials = ?
+            WHERE id = ?
+        """, (email, display_name, initials, user_id))
+    else:
+        cur.execute("""
+            INSERT INTO users (email, password, full_name, initials, google_linked, google_email)
+            VALUES (?, '', ?, ?, 1, ?)
+        """, (email, display_name, initials, email))
+        user_id = cur.lastrowid
+
+    # Если передан снимок локальных данных гостя — сохраняем его в БД
+    snap = payload.state_snapshot or {}
+    if isinstance(snap, dict):
+        saved_m = int(snap.get("savedMonth", 0) or 0)
+        saved_y = int(snap.get("savedYear", 0) or 0)
+        is_prem = 1 if snap.get("isPremium") else 0
+        settings = snap.get("settings") or {}
+        cur.execute("""
+            UPDATE users
+            SET saved_month = ?, saved_year = ?, is_premium = ?,
+                push_enabled = ?, trial_timer_enabled = ?, limit_control_enabled = ?,
+                notify_hours_before = ?, monthly_limit_rub = ?
+            WHERE id = ?
+        """, (
+            saved_m, saved_y, is_prem,
+            1 if settings.get("push_enabled", True) else 0,
+            1 if settings.get("trial_timer_enabled", True) else 0,
+            1 if settings.get("limit_control_enabled", True) else 0,
+            int(settings.get("notify_hours_before", 48) or 48),
+            int(settings.get("monthly_limit_rub", 3000) or 3000),
+            user_id,
+        ))
+
+        if isinstance(snap.get("cards"), list):
+            cur.execute("DELETE FROM bank_cards WHERE user_id = ?", (user_id,))
+            for c in snap["cards"]:
+                bank = str(c.get("bank", "Карта"))
+                last4 = str(c.get("last4", "0000"))[-4:]
+                cur.execute(
+                    "INSERT INTO bank_cards (user_id, bank_name, card_mask, label, note) VALUES (?, ?, ?, ?, ?)",
+                    (user_id, bank, f"*{last4}", f"{bank} *{last4}", str(c.get("note", ""))),
+                )
+
+        if isinstance(snap.get("subscriptions"), list):
+            cur.execute("DELETE FROM subscriptions WHERE user_id = ?", (user_id,))
+            t_iso = today_iso()
+            for s in snap["subscriptions"]:
+                next_d = str(s.get("next_payment_date") or add_one_month_iso(t_iso))
+                b_day = int(s.get("billing_day") or next_d.split("-")[-1])
+                cur.execute("""
+                    INSERT INTO subscriptions (
+                        user_id, name, category, price, card_name, connected_date,
+                        next_payment_date, billing_day, is_trial, trial_hours_left,
+                        inactive_days, is_own_service, is_active, cancel_deeplink, icon_code, color_hex
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?, ?, ?)
+                """, (
+                    user_id,
+                    str(s.get("name", "Подписка")),
+                    str(s.get("category", "Развлечения")),
+                    int(s.get("price", 0) or 0),
+                    str(s.get("card_name", "Без карты")),
+                    str(s.get("connected_date") or t_iso),
+                    next_d,
+                    b_day,
+                    1 if s.get("is_trial") else 0,
+                    s.get("trial_hours_left"),
+                    1 if s.get("is_own_service") else 0,
+                    str(s.get("cancel_deeplink", "https://subcontrol.ru")),
+                    str(s.get("icon_code", "SC")),
+                    str(s.get("color_hex", "#059669")),
+                ))
+
+    db.commit()
+    return {
+        "status": "linked",
+        "user_id": user_id,
+        "google_email": email,
+        "full_name": display_name,
+    }
+
+
 # =====================================================================
-# 4. ГЛАВНАЯ СТРАНИЦА, ПОДПИСКИ И КАЛЕНДАРЬ
+# 4. ГЛАВНАЯ СТРАНИЦА И ПОДПИСКИ
 # =====================================================================
 
 @app.get("/api/dashboard", tags=["Главная"])
@@ -371,20 +471,21 @@ def get_dashboard(user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
             user["zombie_detector_enabled"]
             and r["inactive_days"] >= user["zombie_days_threshold"]
         )
-        day_part = int(r["next_payment_date"].split("-")[-1]) if "-" in r["next_payment_date"] else 18
+        day_part = int(r["next_payment_date"].split("-")[-1]) if "-" in r["next_payment_date"] else datetime.now().day
         subscriptions_list.append({
             "id": r["id"],
             "name": r["name"],
             "category": r["category"],
             "price": r["price"],
             "card_name": r["card_name"],
-            "connected_date": r["connected_date"] or "2026-11-18",
+            "connected_date": r["connected_date"] or today_iso(),
             "next_payment_date": r["next_payment_date"],
             "billing_day": r["billing_day"] or day_part,
             "is_trial": bool(r["is_trial"]),
             "trial_hours_left": r["trial_hours_left"],
             "inactive_days": r["inactive_days"],
             "is_zombie": is_zombie,
+            "is_own_service": bool(r["is_own_service"]),
             "cancel_deeplink": r["cancel_deeplink"],
             "icon_code": r["icon_code"],
             "color_hex": r["color_hex"],
@@ -424,6 +525,16 @@ def get_dashboard(user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
         "cards": cards,
         "history": history,
         "show_ads": not bool(user["is_premium"]),
+        "user": {
+            "id": user["id"],
+            "email": "" if user["email"] == "guest@local" else user["email"],
+            "phone": user["phone"] or "",
+            "full_name": user["full_name"],
+            "initials": user["initials"],
+            "avatar_color": user["avatar_color"] or "#0E6A5A",
+            "google_linked": bool(user["google_linked"]),
+            "google_email": user["google_email"] or "",
+        },
         "settings": {
             "push_enabled": bool(user["push_enabled"]),
             "trial_timer_enabled": bool(user["trial_timer_enabled"]),
@@ -436,24 +547,28 @@ def get_dashboard(user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
 
 @app.post("/api/subscriptions", tags=["Подписки"])
 def create_subscription(payload: SubscriptionCreate, user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
+    t_iso = today_iso()
+    conn_date = payload.connected_date or t_iso
+    next_date = payload.next_payment_date or add_one_month_iso(conn_date)
     b_day = payload.billing_day
     if not b_day:
         try:
-            b_day = int(payload.next_payment_date.split("-")[-1])
+            b_day = int(next_date.split("-")[-1])
         except ValueError:
-            b_day = 18
+            b_day = datetime.now().day
 
     cur = db.cursor()
     cur.execute("""
         INSERT INTO subscriptions (
             user_id, name, category, price, card_name, connected_date, next_payment_date, billing_day,
-            is_trial, trial_hours_left, inactive_days, is_active,
+            is_trial, trial_hours_left, inactive_days, is_own_service, is_active,
             cancel_deeplink, icon_code, color_hex
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)
     """, (
         user_id, payload.name, payload.category, payload.price, payload.card_name,
-        payload.connected_date, payload.next_payment_date, b_day,
+        conn_date, next_date, b_day,
         1 if payload.is_trial else 0, payload.trial_hours_left, payload.inactive_days,
+        1 if payload.is_own_service else 0,
         payload.cancel_deeplink, payload.icon_code, payload.color_hex,
     ))
     db.commit()
@@ -471,6 +586,8 @@ def cancel_subscription_one_click(sub_id: int, user_id: int = 1, db: sqlite3.Con
         raise HTTPException(status_code=400, detail="Подписка уже отменена")
 
     cur.execute("UPDATE subscriptions SET is_active = 0 WHERE id = ?", (sub_id,))
+    if sub["is_own_service"]:
+        cur.execute("UPDATE users SET is_premium = 0 WHERE id = ?", (user_id,))
     cur.execute("""
         UPDATE users
         SET saved_month = saved_month + ?,
@@ -497,13 +614,15 @@ def parse_bank_sms(payload: SMSParseRequest, user_id: int = 1, db: sqlite3.Conne
     price = int(amount_match.group(1)) if amount_match else 299
 
     card_match = re.search(r"\*(\d{4})", text)
-    card_mask = f"*{card_match.group(1)}" if card_match else "*9012"
+    card_mask = f"*{card_match.group(1)}" if card_match else ""
 
     upper_text = text.upper()
-    bank_name = "Сбер"
-    if any(k in upper_text for k in ["Т-БАНК", "TINKOFF", "ТИНЬКОФ"]) or "4821" in card_mask:
+    bank_name = "Карта"
+    if any(k in upper_text for k in ["СБЕР", "SBER"]):
+        bank_name = "Сбер"
+    elif any(k in upper_text for k in ["Т-БАНК", "TINKOFF", "ТИНЬКОФ"]):
         bank_name = "Т-Банк"
-    elif any(k in upper_text for k in ["АЛЬФА", "ALFA"]) or "1104" in card_mask:
+    elif any(k in upper_text for k in ["АЛЬФА", "ALFA"]):
         bank_name = "Альфа"
     elif "ВТБ" in upper_text or "VTB" in upper_text:
         bank_name = "ВТБ"
@@ -512,7 +631,7 @@ def parse_bank_sms(payload: SMSParseRequest, user_id: int = 1, db: sqlite3.Conne
 
     known_services = [
         (["YANDEX", "ЯНДЕКС", "ПЛЮС", "КИНОПОИСК"], "Яндекс Плюс", "Экосистемы", "https://plus.yandex.ru/my", "Я", "#EF4444"),
-        (["IVI", "ИВИ"], "ИВИ Trial", "Кино и музыка", "https://www.ivi.ru/profile/subscriptions", "И", "#EA003D"),
+        (["IVI", "ИВИ"], "Иви", "Кино и музыка", "https://www.ivi.ru/profile/subscriptions", "И", "#EA003D"),
         (["TELEGRAM", "TG"], "Telegram Premium", "Связь и софт", "https://t.me/PremiumBot", "TG", "#38BDF8"),
         (["VK", "ВК МУЗЫКА"], "ВК Музыка", "Кино и музыка", "https://id.vk.com/account/#/services", "VK", "#2563EB"),
         (["MTS", "МТС", "KION"], "МТС Premium", "Связь и софт", "https://premium.mts.ru/", "МТС", "#E11D48"),
@@ -533,20 +652,24 @@ def parse_bank_sms(payload: SMSParseRequest, user_id: int = 1, db: sqlite3.Conne
     is_trial = price <= 10 or ("ПРОБН" in upper_text) or ("TRIAL" in upper_text) or ("ТРИАЛ" in upper_text)
     if is_trial and price <= 10:
         price = 399
+    if is_trial:
+        detected_name = f"{detected_name} (триал)"
 
-    next_dt = datetime(2026, 11, 18) + timedelta(days=7 if is_trial else 30)
-    next_date = next_dt.strftime("%Y-%m-%d")
+    t_iso = today_iso()
+    next_date = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d") if is_trial else add_one_month_iso(t_iso)
+    next_day = int(next_date.split("-")[-1])
+    card_label = f"{bank_name} {card_mask}".strip() if card_mask else "Без карты"
 
     cur = db.cursor()
     cur.execute("""
         INSERT INTO subscriptions (
             user_id, name, category, price, card_name, connected_date, next_payment_date, billing_day,
-            is_trial, trial_hours_left, inactive_days, is_active,
+            is_trial, trial_hours_left, inactive_days, is_own_service, is_active,
             cancel_deeplink, icon_code, color_hex
-        ) VALUES (?, ?, ?, ?, ?, '2026-11-18', ?, ?, ?, ?, 0, 1, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 1, ?, ?, ?)
     """, (
-        user_id, detected_name, category, price, f"{bank_name} {card_mask}", next_date, next_dt.day,
-        1 if is_trial else 0, 72 if is_trial else None, deeplink, icon_code, color_hex,
+        user_id, detected_name, category, price, card_label, t_iso, next_date, next_day,
+        1 if is_trial else 0, 168 if is_trial else None, deeplink, icon_code, color_hex,
     ))
     db.commit()
 
@@ -555,7 +678,7 @@ def parse_bank_sms(payload: SMSParseRequest, user_id: int = 1, db: sqlite3.Conne
         "parsed_data": {
             "service_name": detected_name,
             "price_rub": price,
-            "card": f"{bank_name} {card_mask}",
+            "card": card_label,
             "is_trial_detected": is_trial,
             "next_payment_date": next_date,
             "cancel_deeplink": deeplink,
@@ -564,7 +687,7 @@ def parse_bank_sms(payload: SMSParseRequest, user_id: int = 1, db: sqlite3.Conne
 
 
 # =====================================================================
-# 5. КАРТЫ, ПРОФИЛЬ И НАСТРОЙКИ
+# 5. КАРТЫ, ПРОФИЛЬ, НАСТРОЙКИ И ПОДПИСКА НА SUBCONTROL
 # =====================================================================
 
 @app.post("/api/cards", tags=["Профиль и Карты"])
@@ -589,6 +712,34 @@ def delete_card(card_id: str, user_id: int = 1, db: sqlite3.Connection = Depends
     return {"status": "deleted"}
 
 
+@app.patch("/api/profile", tags=["Профиль и Карты"])
+def update_profile(payload: ProfileUpdateRequest, user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
+    cur = db.cursor()
+    fields, values = [], []
+    if payload.full_name is not None:
+        clean_name = payload.full_name.strip() or "Гость"
+        fields.extend(["full_name = ?", "initials = ?"])
+        values.extend([clean_name, compute_initials(clean_name)])
+    if payload.phone is not None:
+        fields.append("phone = ?")
+        values.append(payload.phone.strip())
+    if payload.avatar_color is not None:
+        fields.append("avatar_color = ?")
+        values.append(payload.avatar_color.strip())
+    if payload.email is not None and payload.email.strip():
+        fields.append("email = ?")
+        values.append(payload.email.strip())
+
+    if fields:
+        values.append(user_id)
+        try:
+            cur.execute(f"UPDATE users SET {', '.join(fields)} WHERE id = ?", values)
+            db.commit()
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=400, detail="Этот email уже занят")
+    return {"status": "updated"}
+
+
 @app.patch("/api/profile/settings", tags=["Профиль и Карты"])
 def update_settings(payload: UserSettingsUpdate, user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
     cur = db.cursor()
@@ -606,8 +757,28 @@ def update_settings(payload: UserSettingsUpdate, user_id: int = 1, db: sqlite3.C
 
 @app.post("/api/profile/upgrade-premium", tags=["Профиль и Карты"])
 def upgrade_to_ad_free(user_id: int = 1, db: sqlite3.Connection = Depends(get_db)):
+    """Активирует SubControl Без рекламы (99 ₽/мес) и сразу добавляет в список активных подписок."""
     cur = db.cursor()
     cur.execute("UPDATE users SET is_premium = 1 WHERE id = ?", (user_id,))
+
+    cur.execute("""
+        SELECT id FROM subscriptions
+        WHERE user_id = ? AND is_active = 1 AND is_own_service = 1
+    """, (user_id,))
+    if not cur.fetchone():
+        cur.execute("SELECT label FROM bank_cards WHERE user_id = ? ORDER BY id ASC LIMIT 1", (user_id,))
+        card_row = cur.fetchone()
+        card_label = card_row["label"] if card_row else "Без карты"
+        t_iso = today_iso()
+        next_d = add_one_month_iso(t_iso)
+        cur.execute("""
+            INSERT INTO subscriptions (
+                user_id, name, category, price, card_name, connected_date, next_payment_date, billing_day,
+                is_trial, trial_hours_left, inactive_days, is_own_service, is_active,
+                cancel_deeplink, icon_code, color_hex
+            ) VALUES (?, 'SubControl Без рекламы', 'Сервисы', 99, ?, ?, ?, ?, 0, NULL, 0, 1, 1, '#profile', 'SC', '#00B87C')
+        """, (user_id, card_label, t_iso, next_d, int(next_d.split("-")[-1])))
+
     db.commit()
     return {"status": "upgraded", "is_premium": True}
 

@@ -16,6 +16,9 @@
       "backgroundColor": "#07221D",
       "showSpinner": false,
       "androidScaleType": "CENTER_CROP"
+    },
+    "LocalNotifications": {
+      "iconColor": "#00E676"
     }
   }
 }

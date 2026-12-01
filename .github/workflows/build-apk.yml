@@ -24,11 +24,28 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Устанавливаем зависимости Capacitor
+      - name: Устанавливаем зависимости Capacitor (включая LocalNotifications)
         run: npm install
 
       - name: Создаём Android-проект
         run: npx cap add android
+
+      - name: Вшиваем разрешения Android для пуш-уведомлений
+        run: |
+          python3 - <<'EOF'
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p, encoding="utf-8").read()
+          perms = [
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+              '<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+              '<uses-permission android:name="android.permission.VIBRATE" />',
+          ]
+          inject = "\n    ".join(x for x in perms if x not in txt)
+          if inject:
+              txt = txt.replace("<application", inject + "\n\n    <application", 1)
+              open(p, "w", encoding="utf-8").write(txt)
+          EOF
 
       - name: Вшиваем фирменную иконку и сплэш-экран SubControl
         run: npx capacitor-assets generate --android

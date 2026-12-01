@@ -1,14 +1,18 @@
 <div align="center">
+
 <img src="assets/Image_5tcj8o5tcj8o5tcj.jpg" alt="SubControl Icon" width="110" />
+
+<h1>🌱 SubControl</h1>
 
 **Идеальный сервис для расставаний… с ненужными подписками**
 
 ![Status](https://img.shields.io/badge/статус-MVP-0A6245?style=for-the-badge)
+![Android](https://img.shields.io/badge/Android-APK-00B87C?style=for-the-badge&logo=android&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.10+-157A5C?style=for-the-badge&logo=python&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-00B87C?style=for-the-badge&logo=sqlite&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-ready-0A6245?style=for-the-badge&logo=docker&logoColor=whit)
+![Docker](https://img.shields.io/badge/Docker-ready-0A6245?style=for-the-badge&logo=docker&logoColor=white)
 
-[Открыть MVP](https://l-ereek.github.io/SubControl/) • [О проекте](#-о-проекте) • [Функционал](#-возможности-mvp) • [Запуск](#-быстрый-старт) • [Команда](#-команда)
+[Открыть MVP](https://l-ereek.github.io/SubControl/) • [Android APK](#-мобильное-приложение-android-apk) • [Функционал](#-возможности-mvp) • [Запуск](#-быстрый-старт) • [Команда](#-команда-ошибка-2007)
 
 </div>
 
@@ -22,12 +26,24 @@
 
 ---
 
+## 📱 Мобильное приложение (Android APK и PWA)
+
+Проект упакован в автономное Android-приложение на базе **Capacitor** — оно работает локально прямо на телефоне, даже без интернета и внешнего сервера:
+
+- **Автосборка APK в облаке:** при каждом обновлении ветки `main` воркфлоу GitHub Actions (`.github/workflows/build-apk.yml`) автоматически собирает свежий `SubControl-MVP.apk`.
+- **Где скачать APK:** откройте вкладку **[Actions](https://github.com/l-ereek/SubControl/actions)** → выберите последнюю успешную сборку **Build SubControl Android APK** → скачайте архив **`SubControl-MVP-APK`** в блоке **Artifacts** и установите `.apk` на Android.
+- **PWA для iOS и браузера:** откройте [веб-версию MVP](https://l-ereek.github.io/SubControl/) на смартфоне и нажмите *«Добавить на экран Домой»* — приложение запустится в полноэкранном режиме с фирменной иконкой.
+
+---
+
 ## ✨ Возможности MVP
 
-- **📊 Главный экран** — сумма трат за текущий месяц, годовой прогноз, статистика сэкономленных средств и срочные алерты по заканчивающимся триалам.
-- **📅 Календарь списаний** — наглядная лента предстоящих платежей по датам с привязкой к конкретным картам.
-- **🧩 Каталог шаблонов и поиск по СМС** — быстрое добавление популярных сервисов (*Яндекс Плюс, ВК Музыка, СберПрайм, МТС Premium, Иви*) в два клика или поиск списаний по банковским СМС.
-- **⚙️ Профиль и контроль лимита** — управление картами (*Сбер, Т-Банк, Альфа* и свои), гибкая настройка времени push-напоминаний (например, за 48 ч), таймер триалов и месячный лимит расходов.
+- **👤 Гостевой вход и локальное хранение** — можно начать пользоваться сразу без регистрации, все данные сохраняются локально на устройстве с возможностью последующей привязки Google-аккаунта.
+- **📊 Главный экран** — сумма трат за текущий месяц, годовой прогноз, счётчик сэкономленных средств, предупреждения о превышении лимита и срочные алерты по заканчивающимся триалам.
+- **📅 Динамический календарь списаний** — подстраивается под текущую дату устройства, показывает прошедшие и предстоящие платежи по месяцам и годам с привязкой к картам.
+- **🧩 Каталог шаблонов и офлайн-парсер СМС** — добавление популярных сервисов (*Яндекс Плюс, ВК Музыка, СберПрайм, МТС Premium, Иви*) или своих подписок в пару кликов, а также распознавание банковских СМС о списаниях.
+- **🔔 Push-напоминания** — нативные локальные уведомления на Android (и Web Notifications в браузере) за 12–72 часа до списания и за 24 часа до конца пробного периода.
+- **⚙️ Редактирование профиля и карты** — настройка имени, аватара, списка банковских карт, месячного лимита и тарифа «Без рекламы за 99 ₽» (подписка сразу отображается в общем списке).
 
 ---
 
@@ -35,9 +51,10 @@
 
 | Слой | Технологии |
 | :--- | :--- |
-| **Frontend** | HTML5, CSS3, Vanilla JavaScript |
-| **Backend** | Python (`subcontrol_mvp_backend.py`) |
-| **База данных** | SQLite (`subcontrol_mvp.db`) |
+| **Frontend & PWA** | HTML5, CSS3, Vanilla JavaScript, Service Worker, Web Manifest |
+| **Mobile (Android)** | Capacitor, `@capacitor/local-notifications`, GitHub Actions CI/CD |
+| **Backend** | Python, FastAPI (`subcontrol_mvp_backend.py`) |
+| **База данных** | SQLite (`subcontrol_mvp.db`) + `localStorage` для автономного режима |
 | **Инфраструктура** | Docker, Docker Compose |
 
 ---
@@ -46,11 +63,19 @@
 
 ```text
 SubControl/
-├── index.html                  # Интерфейс веб-приложения (MVP)
-├── style.css                   # Стили и тёмная тема в фирменной палитре
-├── script.js                   # Клиентская логика, экраны и взаимодействие с API
-├── subcontrol_mvp_backend.py   # Бэкенд-сервер на Python
-├── subcontrol_mvp.db           # Локальная база данных SQLite
+├── www/                        # Веб-приложение и ресурсы для Capacitor / PWA
+│   ├── index.html              # Интерфейс приложения (6 экранов + модалки)
+│   ├── style.css               # Тёмная тема и адаптив под Android / ПК
+│   ├── script.js               # Логика, динамический календарь, парсер СМС, пуши
+│   ├── manifest.json           # Манифест PWA
+│   ├── sw.js                   # Service Worker для офлайн-работы
+│   └── icons/                  # Иконки приложения (192 / 512 / 1024 px)
+├── assets/                     # Исходники иконок и сплэш-экрана для Android
+├── .github/workflows/
+│   └── build-apk.yml           # Автоматическая сборка Android APK
+├── capacitor.config.json       # Конфигурация мобильного приложения
+├── package.json                # Зависимости Capacitor
+├── subcontrol_mvp_backend.py   # Бэкенд-сервер на FastAPI + SQLite
 ├── requirements.txt            # Зависимости Python
 ├── Dockerfile                  # Образ для контейнеризации
 └── docker-compose.yml          # Оркестрация запуска сервиса
@@ -65,17 +90,19 @@ SubControl/
 Убедитесь, что у вас установлен [Docker](https://www.docker.com/), и выполните в корне проекта:
 
 ```bash
-git clone https://github.com/<ваш-логин>/<ваш-репозиторий>.git
-cd <ваш-репозиторий>
-docker-compose up --build
+git clone https://github.com/l-ereek/SubControl.git
+cd SubControl
+docker compose up --build
 ```
+
+После запуска приложение будет доступно по адресу `http://localhost:8000` (Swagger API — `http://localhost:8000/docs`).
 
 ### Вариант 2. Локальный запуск через Python
 
 1. Клонируйте репозиторий и перейдите в папку проекта:
    ```bash
-   git clone https://github.com/<ваш-логин>/<ваш-репозиторий>.git
-   cd <ваш-репозиторий>
+   git clone https://github.com/l-ereek/SubControl.git
+   cd SubControl
    ```
 
 2. Установите зависимости:
@@ -85,10 +112,10 @@ docker-compose up --build
 
 3. Запустите сервер:
    ```bash
-   python subcontrol_mvp_backend.py
+   uvicorn subcontrol_mvp_backend:app --reload --port 8000
    ```
 
-4. Откройте приложение в браузере (порт указан в настройках `subcontrol_mvp_backend.py` / `docker-compose.yml`).
+4. Откройте в браузере `http://127.0.0.1:8000`.
 
 ---
 
@@ -96,6 +123,7 @@ docker-compose up --build
 
 - [x] Исследование целевой аудитории и подтверждение гипотезы
 - [x] Разработка и тестирование рабочего веб-MVP
+- [x] Упаковка в автономное Android-приложение (`.apk`) с локальными push-уведомлениями
 - [ ] Пилотный запуск среди студентов ДГТУ
 - [ ] Релиз мобильных версий в RuStore, Google Play и App Store
 - [ ] Интеграция с банками через Open API и автоматический поиск дублей подписок
@@ -108,7 +136,7 @@ docker-compose up --build
 
 | Участник | Роль в проекте |
 | :--- | :--- |
-| **Работнова Ольга** | Тимлид, разработчик MVP (интерфейс и логика) |
+| **Работнова Ольга** | Тимлид, разработчик MVP (интерфейс, логика, Android-сборка) |
 | **Буряк Виктория** | Продакт-менеджер |
 | **Жукова Дарья** | Аналитик данных |
 

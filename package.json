@@ -1,6 +1,6 @@
 {
   "name": "subcontrol-mvp",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "description": "SubControl — сервис контроля подписок (Android APK + PWA)",
   "scripts": {
@@ -11,6 +11,7 @@
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
+    "@capacitor/local-notifications": "^6.1.1",
     "@capacitor/splash-screen": "^6.0.3",
     "@capacitor/status-bar": "^6.0.2"
   },
