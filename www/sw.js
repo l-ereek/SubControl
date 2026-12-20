@@ -1,10 +1,11 @@
-const CACHE_NAME = "subcontrol-pwa-v2";
+const CACHE_NAME = "subcontrol-pwa-v7";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./script.js",
   "./manifest.json",
+  "./icons/apple-touch-icon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png"
 ];

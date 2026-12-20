@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="SubControl — контроль подписок">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#071915"/>
+      <stop offset="52%" stop-color="#0A0D14"/>
+      <stop offset="100%" stop-color="#081C18"/>
+    </linearGradient>
+
+    <radialGradient id="glowLeft" cx="18%" cy="50%" r="38%">
+      <stop offset="0%" stop-color="#00E676" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#00E676" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="glowRight" cx="85%" cy="35%" r="36%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="neonLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00E676" stop-opacity="0"/>
+      <stop offset="25%" stop-color="#00E676"/>
+      <stop offset="75%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#00E676" stop-opacity="0"/>
+    </linearGradient>
+
+    <pattern id="subtleGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1E2B38" stroke-width="0.8" stroke-opacity="0.45"/>
+    </pattern>
+
+    <filter id="neonBlur" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <clipPath id="cardClip">
+      <rect x="0" y="0" width="1200" height="340" rx="24"/>
+    </clipPath>
+
+    <style>
+      @keyframes floatSlow {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(-7px); }
+      }
+      @keyframes floatReverse {
+        0%, 100% { transform: translateY(0px); }
+        50% { transform: translateY(6px); }
+      }
+      @keyframes pulseHalo {
+        0%, 100% { opacity: 0.45; transform: scale(1); }
+        50% { opacity: 0.85; transform: scale(1.06); }
+      }
+      @keyframes blinkDot {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.3; }
+      }
+      @keyframes scanSweep {
+        0% { transform: translateX(-320px); opacity: 0; }
+        20% { opacity: 0.9; }
+        80% { opacity: 0.9; }
+        100% { transform: translateX(1260px); opacity: 0; }
+      }
+      @keyframes sproutSway {
+        0%, 100% { transform: rotate(0deg); }
+        50% { transform: rotate(3.2deg); }
+      }
+      .float-1 { animation: floatSlow 4.2s ease-in-out infinite; }
+      .float-2 { animation: floatReverse 4.8s ease-in-out infinite; }
+      .float-3 { animation: floatSlow 5.4s ease-in-out infinite; }
+      .halo { transform-origin: 145px 172px; animation: pulseHalo 3.6s ease-in-out infinite; }
+      .live-dot { animation: blinkDot 1.6s ease-in-out infinite; }
+      .sweep { animation: scanSweep 5.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+      .sprout { transform-origin: 145px 168px; animation: sproutSway 3.4s ease-in-out infinite; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect width="1200" height="340" fill="url(#bgGrad)"/>
+    <rect width="1200" height="340" fill="url(#subtleGrid)"/>
+    <rect width="1200" height="340" fill="url(#glowLeft)"/>
+    <rect width="1200" height="340" fill="url(#glowRight)"/>
+
+    <rect x="0" y="0" width="1200" height="3" fill="url(#neonLine)" opacity="0.8"/>
+    <rect class="sweep" x="0" y="0" width="220" height="3" fill="#00E676" filter="url(#neonBlur)"/>
+
+    <!-- Left Animated Emblem -->
+    <g>
+      <circle class="halo" cx="145" cy="172" r="88" fill="#00E676" fill-opacity="0.08" stroke="#00E676" stroke-opacity="0.26" stroke-width="1.5"/>
+      <rect x="75" y="102" width="140" height="140" rx="32" fill="#0B3B2E" stroke="#186A54" stroke-width="2"/>
+      <ellipse cx="145" cy="215" rx="48" ry="7" fill="#061D17"/>
+
+      <path d="M108 186V165C108 165 96 160 94 168C92 176 108 178 108 178" stroke="#00E676" stroke-width="2.5" fill="#00E676" fill-opacity="0.35"/>
+      <rect x="95" y="186" width="26" height="25" rx="4" fill="#FFFA7A" stroke="#072623" stroke-width="2"/>
+      <line x1="95" y1="194" x2="121" y2="194" stroke="#072623" stroke-width="2"/>
+      <line x1="95" y1="202" x2="121" y2="202" stroke="#072623" stroke-width="2"/>
+
+      <g class="sprout">
+        <path d="M145 137C145 137 121 125 123 111C125 97 145 120 145 120" fill="#00E676" fill-opacity="0.72" stroke="#072623" stroke-width="2"/>
+        <path d="M145 129C145 129 169 117 167 103C165 89 145 112 145 112" fill="#00E676" fill-opacity="0.9" stroke="#072623" stroke-width="2"/>
+        <path d="M145 156V112" stroke="#00E676" stroke-width="3.2" stroke-linecap="round"/>
+      </g>
+      <rect x="130" y="156" width="30" height="55" rx="5" fill="#FFFB9E" stroke="#072623" stroke-width="2"/>
+      <line x1="130" y1="167" x2="160" y2="167" stroke="#072623" stroke-width="2"/>
+      <line x1="130" y1="178" x2="160" y2="178" stroke="#072623" stroke-width="2"/>
+      <line x1="130" y1="189" x2="160" y2="189" stroke="#072623" stroke-width="2"/>
+      <line x1="130" y1="200" x2="160" y2="200" stroke="#072623" stroke-width="2"/>
+
+      <path d="M182 173V147C182 147 197 141 195 152C193 163 182 162 182 162" fill="#00E676" fill-opacity="0.52" stroke="#072623" stroke-width="2"/>
+      <rect x="169" y="173" width="26" height="38" rx="4" fill="#FFFA7A" stroke="#072623" stroke-width="2"/>
+      <line x1="169" y1="182" x2="195" y2="182" stroke="#072623" stroke-width="2"/>
+      <line x1="169" y1="191" x2="195" y2="191" stroke="#072623" stroke-width="2"/>
+      <line x1="169" y1="200" x2="195" y2="200" stroke="#072623" stroke-width="2"/>
+    </g>
+
+    <!-- Center Typography -->
+    <g>
+      <rect x="268" y="76" width="318" height="30" rx="15" fill="#0F2D25" stroke="#00E676" stroke-opacity="0.45" stroke-width="1"/>
+      <circle class="live-dot" cx="286" cy="91" r="4.5" fill="#00E676"/>
+      <text x="300" y="95.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#6EE7B7" letter-spacing="0.4">ANDROID APK  •  IPHONE PWA  •  FASTAPI</text>
+
+      <text x="266" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="68" font-weight="800" fill="#FFFFFF" letter-spacing="-1.5">Sub<tspan fill="#00E676">Control</tspan></text>
+
+      <text x="268" y="214" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="500" fill="#CBD5E1">Идеальный сервис для расставаний…</text>
+
+      <text x="268" y="248" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" fill="#6EE7B7">с ненужными подписками</text>
+    </g>
+
+    <!-- Right Floating UI Cards -->
+    <g class="float-1">
+      <rect x="888" y="56" width="256" height="68" rx="16" fill="#121824" fill-opacity="0.92" stroke="#243347" stroke-width="1.2"/>
+      <circle cx="922" cy="90" r="18" fill="#EF4444"/>
+      <text x="922" y="96" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#FFFFFF">Я</text>
+      <text x="952" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#F8FAFC">Яндекс Плюс</text>
+      <text x="952" y="103" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#8B96A9">Списание через 48 ч</text>
+      <text x="1126" y="95" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#34D399">449 ₽</text>
+    </g>
+
+    <g class="float-2">
+      <rect x="860" y="142" width="284" height="66" rx="16" fill="#221016" fill-opacity="0.95" stroke="#EF4444" stroke-opacity="0.45" stroke-width="1.2"/>
+      <text x="882" y="170" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#FCA5A5">Иви Trial • 24 ч осталось</text>
+      <text x="882" y="191" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" fill="#94A3B8">Успей отменить до автосписания</text>
+      <rect x="1064" y="160" width="66" height="28" rx="14" fill="#EF4444" fill-opacity="0.18" stroke="#EF4444" stroke-opacity="0.5"/>
+      <text x="1097" y="178" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#FCA5A5">Отмена</text>
+    </g>
+
+    <g class="float-3">
+      <rect x="902" y="226" width="242" height="64" rx="16" fill="#0B2920" fill-opacity="0.94" stroke="#00E676" stroke-opacity="0.5" stroke-width="1.2"/>
+      <text x="922" y="253" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#6EE7B7">СПАСЕНО ЗА ГОД</text>
+      <text x="922" y="276" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="800" fill="#FFFFFF">+ 14 280 ₽</text>
+      <circle cx="1112" cy="258" r="16" fill="#00E676" fill-opacity="0.16"/>
+      <text x="1112" y="264" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" fill="#00E676">✓</text>
+    </g>
+
+    <rect x="1" y="1" width="1198" height="338" rx="23" fill="none" stroke="#1E2F3A" stroke-width="1.5"/>
+  </g>
+</svg>

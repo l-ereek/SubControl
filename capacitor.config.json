@@ -5,6 +5,12 @@
   "android": {
     "backgroundColor": "#0A0D14"
   },
+  "ios": {
+    "backgroundColor": "#0A0D14",
+    "contentInset": "automatic",
+    "preferredContentMode": "mobile",
+    "scrollEnabled": true
+  },
   "plugins": {
     "StatusBar": {
       "overlaysWebView": false,
@@ -12,7 +18,7 @@
       "backgroundColor": "#0A0D14"
     },
     "SplashScreen": {
-      "launchShowDuration": 1200,
+      "launchShowDuration": 900,
       "backgroundColor": "#07221D",
       "showSpinner": false,
       "androidScaleType": "CENTER_CROP"

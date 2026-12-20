@@ -10,7 +10,26 @@ const IS_NATIVE_APP = Boolean(
 // В APK работаем 100% локально на телефоне; в браузере (если запущен Python/Docker) пробуем текущий origin.
 const API_BASE = IS_NATIVE_APP ? "" : window.location.origin;
 
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const IS_STANDALONE_PWA = Boolean(
+  window.matchMedia("(display-mode: standalone)").matches ||
+  window.navigator.standalone === true
+);
+const IOS_BANNER_DISMISSED_KEY = "subcontrol_ios_banner_dismissed_v1";
+let deferredInstallPrompt = null;
+
 let isBackendOnline = false;
+let authConfig = {
+  backendReachable: false,
+  google_client_id: "",
+  google_oauth_enabled: false,
+  allow_dev_google_link: false,
+  smtp_configured: false,
+  code_resend_cooldown_sec: 60
+};
+let googleGsiInitialized = false;
+let regResendInterval = null;
 
 const MONTH_NAMES = [
   "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -85,6 +104,7 @@ function createFreshState() {
   return {
     hasOnboarded: false,
     authMode: "guest", // "guest" | "google" | "email"
+    authToken: "",
     user: {
       id: 1,
       email: "",
@@ -138,6 +158,23 @@ function saveState() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
   } catch (e) {}
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (localState.authToken) {
+    headers["Authorization"] = `Bearer ${localState.authToken}`;
+  }
+  if (options.body && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  if (res.status === 401 && localState.authToken) {
+    localState.authToken = "";
+    saveState();
+  }
+  return res;
 }
 
 let localState = loadState();
@@ -219,10 +256,25 @@ function checkDateRollover() {
 // ==========================================================
 // НАВИГАЦИЯ
 // ==========================================================
+function resetShellScroll() {
+  try { window.scrollTo(0, 0); } catch (e) {}
+  if (document.documentElement) document.documentElement.scrollTop = 0;
+  if (document.body) document.body.scrollTop = 0;
+  const frame = document.querySelector(".phone-frame");
+  if (frame) frame.scrollTop = 0;
+  document.querySelectorAll(".tg-cal-overlay").forEach(ov => {
+    ov.scrollTop = 0;
+  });
+}
+
 function switchTab(screenId, navIndex) {
+  resetShellScroll();
   document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
   const target = document.getElementById(screenId);
-  if (target) target.classList.add("active");
+  if (target) {
+    target.classList.add("active");
+    target.scrollTop = 0;
+  }
 
   const nav = document.getElementById("bottomNav");
   if (nav) nav.style.display = "flex";
@@ -247,6 +299,13 @@ function openAuthScreen(screenId) {
 
   const nav = document.getElementById("bottomNav");
   if (nav) nav.style.display = "none";
+
+  if (screenId === "screen-register") {
+    backToRegStep1();
+  }
+  if (screenId === "screen-login") {
+    renderGoogleSignInButtons();
+  }
 }
 
 // ==========================================================
@@ -265,6 +324,165 @@ function enterAsGuest() {
 
 let googleModalContext = "link"; // "login" | "link"
 
+function buildGuestStateSnapshot() {
+  return {
+    savedMonth: localState.savedMonth,
+    savedYear: localState.savedYear,
+    isPremium: localState.isPremium,
+    settings: localState.settings,
+    cards: localState.cards,
+    subscriptions: localState.subscriptions,
+    history: localState.history
+  };
+}
+
+async function loadAuthConfig() {
+  if (IS_NATIVE_APP || !API_BASE) return;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1800);
+    const res = await fetch(`${API_BASE}/api/auth/config`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return;
+    const cfg = await res.json();
+    authConfig = {
+      ...authConfig,
+      ...cfg,
+      backendReachable: true
+    };
+    initGoogleIdentityServices();
+  } catch (e) {
+    authConfig.backendReachable = false;
+  }
+}
+
+function initGoogleIdentityServices(attempt = 0) {
+  if (!authConfig.google_oauth_enabled || !authConfig.google_client_id || IS_NATIVE_APP) {
+    return;
+  }
+  if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+    if (attempt < 20) {
+      setTimeout(() => initGoogleIdentityServices(attempt + 1), 250);
+    }
+    return;
+  }
+  if (!googleGsiInitialized) {
+    window.google.accounts.id.initialize({
+      client_id: authConfig.google_client_id,
+      callback: handleGoogleCredentialResponse,
+      auto_select: false,
+      cancel_on_tap_outside: true
+    });
+    googleGsiInitialized = true;
+  }
+  renderGoogleSignInButtons();
+}
+
+function renderGoogleSignInButtons() {
+  const loginSlot = document.getElementById("googleLoginRealBtn");
+  const loginFallback = document.getElementById("googleLoginFallbackBtn");
+  const modalRealWrap = document.getElementById("googleModalRealWrap");
+  const modalSlot = document.getElementById("googleModalRealBtn");
+  const modalDevForm = document.getElementById("googleModalDevForm");
+  const modalHint = document.getElementById("googleModalStatusHint");
+
+  if (googleGsiInitialized && authConfig.google_oauth_enabled) {
+    if (loginSlot) {
+      loginSlot.style.display = "flex";
+      loginSlot.innerHTML = "";
+      window.google.accounts.id.renderButton(loginSlot, {
+        theme: "outline",
+        size: "large",
+        shape: "pill",
+        text: "signin_with",
+        locale: "ru",
+        width: 316
+      });
+    }
+    if (loginFallback) loginFallback.style.display = "none";
+
+    if (modalRealWrap && modalSlot) {
+      modalRealWrap.style.display = "block";
+      modalSlot.innerHTML = "";
+      window.google.accounts.id.renderButton(modalSlot, {
+        theme: "filled_black",
+        size: "large",
+        shape: "pill",
+        text: "continue_with",
+        locale: "ru",
+        width: 320
+      });
+    }
+    if (modalDevForm) modalDevForm.style.display = "none";
+    if (modalHint) modalHint.style.display = "none";
+  } else {
+    if (loginSlot) loginSlot.style.display = "none";
+    if (loginFallback) loginFallback.style.display = "flex";
+    if (modalRealWrap) modalRealWrap.style.display = "none";
+
+    if (modalHint && modalDevForm) {
+      if (authConfig.backendReachable && !authConfig.google_oauth_enabled) {
+        modalHint.style.display = "block";
+        modalHint.innerHTML = authConfig.allow_dev_google_link
+          ? "Сейчас включён локальный тестовый режим Google. Чтобы открыть настоящее окно входа Google, укажите <b>GOOGLE_CLIENT_ID</b> в файле <code>.env</code>."
+          : "Настоящий вход через Google ещё не настроен: добавьте <b>GOOGLE_CLIENT_ID</b> из Google Cloud Console в файл <code>.env</code> и перезапустите сервер.";
+        modalDevForm.style.display = authConfig.allow_dev_google_link ? "block" : "none";
+      } else {
+        modalHint.style.display = "block";
+        modalHint.innerHTML = "Сервер Python недоступен. Для настоящего входа через Google запустите бэкенд (<code>uvicorn subcontrol_mvp_backend:app --port 8000</code>) и откройте <code>http://localhost:8000</code>.";
+        modalDevForm.style.display = "none";
+      }
+    }
+  }
+}
+
+async function handleGoogleCredentialResponse(response) {
+  if (!response || !response.credential) {
+    showToast("Google не вернул токен авторизации");
+    return;
+  }
+
+  try {
+    const res = await apiFetch("/api/auth/link-google", {
+      method: "POST",
+      body: JSON.stringify({
+        id_token: response.credential,
+        state_snapshot: buildGuestStateSnapshot()
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.detail || "Не удалось войти через Google");
+      return;
+    }
+
+    localState.hasOnboarded = true;
+    localState.authMode = "google";
+    if (data.access_token) {
+      localState.authToken = data.access_token;
+    }
+    if (data.user) {
+      localState.user = { ...localState.user, ...data.user };
+    }
+    saveState();
+
+    closeGoogleLinkModal();
+    applyProfileAndSettingsUI();
+
+    const emailLabel = localState.user.google_email || localState.user.email || "Google";
+    showToast(`Вход через Google выполнен (${emailLabel})!`);
+
+    const loginActive = document.getElementById("screen-login")?.classList.contains("active");
+    if (loginActive || googleModalContext === "login") {
+      switchTab("screen-home", 0);
+    } else {
+      await refreshData();
+    }
+  } catch (e) {
+    showToast("Ошибка соединения с сервером при входе через Google");
+  }
+}
+
 function openGoogleLinkModal(context = "link") {
   googleModalContext = context;
   const modal = document.getElementById("googleLinkModal");
@@ -279,6 +497,7 @@ function openGoogleLinkModal(context = "link") {
   if (emailInp) emailInp.value = localState.user.google_email || localState.user.email || "";
   if (nameInp) nameInp.value = localState.user.full_name === "Гость" ? "" : (localState.user.full_name || "");
 
+  renderGoogleSignInButtons();
   modal.classList.add("open");
   hapticImpact();
 }
@@ -298,55 +517,54 @@ async function submitGoogleLink() {
   }
 
   const displayName = rawName || (localState.user.full_name !== "Гость" ? localState.user.full_name : email.split("@")[0]);
-  localState.hasOnboarded = true;
-  localState.authMode = "google";
-  localState.user.google_linked = true;
-  localState.user.google_email = email;
-  localState.user.email = email;
-  localState.user.full_name = displayName;
-  localState.user.initials = computeInitials(displayName);
-  saveState();
 
-  if (API_BASE && !IS_NATIVE_APP) {
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/link-google`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          google_email: email,
-          full_name: displayName,
-          state_snapshot: {
-            savedMonth: localState.savedMonth,
-            savedYear: localState.savedYear,
-            isPremium: localState.isPremium,
-            settings: localState.settings,
-            cards: localState.cards,
-            subscriptions: localState.subscriptions,
-            history: localState.history
-          }
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.user_id) {
-          localState.user.id = data.user_id;
-          saveState();
-        }
-      }
-    } catch (e) {}
+  if (!API_BASE || IS_NATIVE_APP || !authConfig.backendReachable) {
+    showToast("Для привязки аккаунта запустите Python-сервер");
+    return;
   }
 
-  closeGoogleLinkModal();
-  applyProfileAndSettingsUI();
-  showToast(`Google-аккаунт ${email} привязан! Локальные данные сохранены.`);
+  try {
+    const res = await apiFetch("/api/auth/link-google", {
+      method: "POST",
+      body: JSON.stringify({
+        google_email: email,
+        full_name: displayName,
+        state_snapshot: buildGuestStateSnapshot()
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.detail || "Не удалось привязать Google-аккаунт");
+      return;
+    }
 
-  if (googleModalContext === "login") {
-    switchTab("screen-home", 0);
+    localState.hasOnboarded = true;
+    localState.authMode = "google";
+    if (data.access_token) {
+      localState.authToken = data.access_token;
+    }
+    if (data.user) {
+      localState.user = { ...localState.user, ...data.user };
+    }
+    saveState();
+
+    closeGoogleLinkModal();
+    applyProfileAndSettingsUI();
+    showToast(`Google-аккаунт ${email} привязан! Данные сохранены.`);
+
+    if (googleModalContext === "login") {
+      switchTab("screen-home", 0);
+    } else {
+      await refreshData();
+    }
+  } catch (e) {
+    showToast("Не удалось связаться с сервером");
   }
 }
 
 function unlinkGoogleAccount() {
   localState.authMode = "guest";
+  localState.authToken = "";
   localState.user.google_linked = false;
   localState.user.google_email = "";
   saveState();
@@ -488,9 +706,8 @@ async function submitEditProfile() {
   showToast("Профиль обновлён");
 
   if (isBackendOnline && API_BASE) {
-    fetch(`${API_BASE}/api/profile?user_id=${localState.user.id || 1}`, {
+    apiFetch("/api/profile", {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         full_name: nameVal,
         email: emailVal,
@@ -1021,30 +1238,43 @@ function jumpToToday(fromModal = false) {
   hapticImpact();
 }
 
+function scrollModalToMonth(year, monthIdx) {
+  const container = document.getElementById("tgMonthsContainer");
+  const targetMonthBlock = document.getElementById(`tg-month-${year}-${monthIdx}`);
+  if (!container || !targetMonthBlock) return;
+  // Скроллим СТРОГО внутренний контейнер месяцев — без scrollIntoView(),
+  // иначе WebView сдвигает вверх .phone-frame / body вместе с нижней навигацией
+  const targetTop = Math.max(0, targetMonthBlock.offsetTop - 12);
+  container.scrollTop = targetTop;
+}
+
 function openYearCalendarModal() {
   const modal = document.getElementById("yearCalendarModal");
   if (!modal) return;
+  resetShellScroll();
   modalYear = viewYear;
   renderYearCalendarModal();
+  scrollModalToMonth(modalYear, viewMonth);
   modal.classList.add("open");
   hapticImpact();
 
   requestAnimationFrame(() => {
-    const targetMonthBlock = document.getElementById(`tg-month-${modalYear}-${viewMonth}`);
-    if (targetMonthBlock) {
-      targetMonthBlock.scrollIntoView({ block: "start", behavior: "auto" });
-    }
+    scrollModalToMonth(modalYear, viewMonth);
+    resetShellScroll();
   });
 }
 
 function closeYearCalendarModal() {
   const modal = document.getElementById("yearCalendarModal");
   if (modal) modal.classList.remove("open");
+  resetShellScroll();
 }
 
 function shiftModalYear(delta) {
   modalYear += delta;
   renderYearCalendarModal();
+  const container = document.getElementById("tgMonthsContainer");
+  if (container) container.scrollTop = 0;
   hapticImpact();
 }
 
@@ -1154,9 +1384,8 @@ function setupCalendarScrollInteractions() {
 // ==========================================================
 function syncSettingsToBackend() {
   if (!isBackendOnline || !API_BASE) return;
-  fetch(`${API_BASE}/api/profile/settings?user_id=${localState.user.id || 1}`, {
+  apiFetch("/api/profile/settings", {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(localState.settings)
   }).catch(() => {});
 }
@@ -1274,8 +1503,8 @@ async function refreshData() {
   const badge = document.getElementById("apiBadge");
   const statusTxt = document.getElementById("apiStatusText");
 
-  // В APK и в локальном гостевом режиме главная правда — localStorage телефона
-  if (IS_NATIVE_APP || !API_BASE || localState.authMode === "guest") {
+  // В APK, гостевом режиме и без JWT-токена главная правда — localStorage устройства
+  if (IS_NATIVE_APP || !API_BASE || localState.authMode === "guest" || !localState.authToken) {
     isBackendOnline = false;
     if (badge) badge.classList.add("offline");
     if (statusTxt) statusTxt.innerText = localState.authMode === "guest" ? "Гостевой режим (локально)" : "Локальный режим";
@@ -1286,7 +1515,7 @@ async function refreshData() {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1600);
-    const res = await fetch(`${API_BASE}/api/dashboard?user_id=${localState.user.id || 1}`, { signal: controller.signal });
+    const res = await apiFetch("/api/dashboard", { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) throw new Error("Server offline");
     const data = await res.json();
@@ -1411,7 +1640,7 @@ function renderDashboard(monthly, yearly, savedMonth, savedYear, subs) {
       `;
     } else {
       listEl.innerHTML = subs.map(s => `
-        <div class="sub-item">
+        <div class="sub-item" onclick="openEditSubModal(${s.id})">
           <div class="sub-left">
             <div class="sub-icon" style="background: ${s.color_hex || '#2563EB'};">${escapeHtml(s.icon_code || 'SC')}</div>
             <div>
@@ -1421,9 +1650,12 @@ function renderDashboard(monthly, yearly, savedMonth, savedYear, subs) {
           </div>
           <div class="sub-right">
             <div class="sub-price">${s.price} ₽</div>
-            <button class="sub-action-link ${s.is_trial || s.is_zombie ? 'danger' : ''}" onclick="cancelSubscription(${s.id})">
-              ${s.is_trial ? 'Отменить триал' : (s.is_zombie ? 'Зомби • Отвязать' : 'Отключить')}
-            </button>
+            <div class="sub-actions-row">
+              <button class="sub-edit-link" onclick="event.stopPropagation(); openEditSubModal(${s.id})">Изменить</button>
+              <button class="sub-action-link ${s.is_trial || s.is_zombie ? 'danger' : ''}" onclick="event.stopPropagation(); cancelSubscription(${s.id})">
+                ${s.is_trial ? 'Отменить триал' : (s.is_zombie ? 'Зомби • Отвязать' : 'Отключить')}
+              </button>
+            </div>
           </div>
         </div>
       `).join("");
@@ -1449,7 +1681,7 @@ function formatDateShort(iso) {
 async function cancelSubscription(subId) {
   if (isBackendOnline && API_BASE) {
     try {
-      const res = await fetch(`${API_BASE}/api/subscriptions/${subId}/cancel?user_id=${localState.user.id || 1}`, { method: "POST" });
+      const res = await apiFetch(`/api/subscriptions/${subId}/cancel`, { method: "POST" });
       if (res.ok) {
         const data = await res.json();
         showToast(data.message, data.redirect_deeplink);
@@ -1493,16 +1725,16 @@ function parseSmsLocally(text) {
   else if (upper.includes("ОЗОН") || upper.includes("OZON")) bankName = "Озон";
 
   const known = [
-    { keys: ["YANDEX", "ЯНДЕКС", "ПЛЮС", "КИНОПОИСК"], name: "Яндекс Плюс", link: "https://plus.yandex.ru/my", icon: "Я", color: "#EF4444" },
-    { keys: ["IVI", "ИВИ"], name: "Иви", link: "https://www.ivi.ru/profile/subscriptions", icon: "И", color: "#EA003D" },
-    { keys: ["TELEGRAM", "TG"], name: "Telegram Premium", link: "https://t.me/PremiumBot", icon: "TG", color: "#38BDF8" },
-    { keys: ["VK", "ВК МУЗЫКА", "ВКОНТАКТЕ"], name: "ВК Музыка", link: "https://id.vk.com/account/#/services", icon: "VK", color: "#2563EB" },
-    { keys: ["MTS", "МТС", "KION"], name: "МТС Premium", link: "https://premium.mts.ru/", icon: "МТС", color: "#E11D48" },
-    { keys: ["SBERPRIME", "СБЕРПРАЙМ", "OKKO", "ОККО"], name: "СберПрайм", link: "https://www.sberbank.com/sberprime", icon: "СБ", color: "#00E676" },
-    { keys: ["SPOTIFY", "СПОТИФАЙ"], name: "Spotify", link: "https://www.spotify.com/account/", icon: "SP", color: "#1DB954" }
+    { keys: ["YANDEX", "ЯНДЕКС", "ПЛЮС", "КИНОПОИСК"], name: "Яндекс Плюс", defaultPrice: 449, link: "https://plus.yandex.ru/my", icon: "Я", color: "#EF4444" },
+    { keys: ["IVI", "ИВИ"], name: "Иви", defaultPrice: 399, link: "https://www.ivi.ru/profile/subscriptions", icon: "И", color: "#EA003D" },
+    { keys: ["TELEGRAM", "TG"], name: "Telegram Premium", defaultPrice: 299, link: "https://t.me/PremiumBot", icon: "TG", color: "#38BDF8" },
+    { keys: ["VK", "ВК МУЗЫКА", "ВКОНТАКТЕ"], name: "ВК Музыка", defaultPrice: 199, link: "https://id.vk.com/account/#/services", icon: "VK", color: "#2563EB" },
+    { keys: ["MTS", "МТС", "KION"], name: "МТС Premium", defaultPrice: 349, link: "https://premium.mts.ru/", icon: "МТС", color: "#E11D48" },
+    { keys: ["SBERPRIME", "СБЕРПРАЙМ", "OKKO", "ОККО"], name: "СберПрайм", defaultPrice: 399, link: "https://www.sberbank.com/sberprime", icon: "СБ", color: "#00E676" },
+    { keys: ["SPOTIFY", "СПОТИФАЙ"], name: "Spotify", defaultPrice: 299, link: "https://www.spotify.com/account/", icon: "SP", color: "#1DB954" }
   ];
 
-  let matched = { name: "Подписка (СМС)", link: "https://subcontrol.ru", icon: "SC", color: "#059669" };
+  let matched = { name: "Подписка (СМС)", defaultPrice: 399, link: "https://subcontrol.ru", icon: "SC", color: "#059669" };
   for (const svc of known) {
     if (svc.keys.some(k => upper.includes(k))) {
       matched = svc;
@@ -1511,7 +1743,7 @@ function parseSmsLocally(text) {
   }
 
   const isTrial = price <= 10 || upper.includes("ПРОБН") || upper.includes("TRIAL") || upper.includes("ТРИАЛ");
-  if (isTrial && price <= 10) price = 399;
+  if (isTrial && price <= 10) price = matched.defaultPrice || 399;
 
   const todayIso = getTodayIso();
   const nextIso = isTrial ? addDaysIso(todayIso, 7) : addOneMonthIso(todayIso);
@@ -1539,15 +1771,14 @@ async function handleParseSMS() {
 
   const text = input.value.trim();
   if (!text) {
-    showToast("Вставьте текст СМС от банка, например: Списание 399р Яндекс Плюс *4821");
+    showToast("Вставьте текст СМС от банка, например: Списание 449р Яндекс Плюс *4821");
     return;
   }
 
   if (isBackendOnline && API_BASE) {
     try {
-      const res = await fetch(`${API_BASE}/api/subscriptions/parse-sms?user_id=${localState.user.id || 1}`, {
+      const res = await apiFetch("/api/subscriptions/parse-sms", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sms_text: text })
       });
       if (res.ok) {
@@ -1572,15 +1803,16 @@ async function handleParseSMS() {
 }
 
 const TEMPLATE_CATALOG = {
-  1: { name: "Яндекс Плюс", price: 399, icon_code: "Я", color_hex: "#EF4444", cancel_deeplink: "https://plus.yandex.ru/my" },
+  1: { name: "Яндекс Плюс", price: 449, icon_code: "Я", color_hex: "#EF4444", cancel_deeplink: "https://plus.yandex.ru/my" },
   2: { name: "Telegram Premium", price: 299, icon_code: "TG", color_hex: "#38BDF8", cancel_deeplink: "https://t.me/PremiumBot" },
-  3: { name: "ВК Музыка", price: 99, icon_code: "VK", color_hex: "#2563EB", cancel_deeplink: "https://id.vk.com/account/#/services" },
-  4: { name: "СберПрайм", price: 149, icon_code: "СБ", color_hex: "#00E676", cancel_deeplink: "https://www.sberbank.com/sberprime" },
+  3: { name: "ВК Музыка", price: 199, icon_code: "VK", color_hex: "#2563EB", cancel_deeplink: "https://id.vk.com/account/#/services" },
+  4: { name: "СберПрайм", price: 399, icon_code: "СБ", color_hex: "#00E676", cancel_deeplink: "https://www.sberbank.com/sberprime" },
   5: { name: "Иви", price: 399, icon_code: "ivi", color_hex: "#EA003D", cancel_deeplink: "https://www.ivi.ru/profile/subscriptions" },
-  6: { name: "МТС Premium", price: 249, icon_code: "МТС", color_hex: "#E11D48", cancel_deeplink: "https://premium.mts.ru/" }
+  6: { name: "МТС Premium", price: 349, icon_code: "МТС", color_hex: "#E11D48", cancel_deeplink: "https://premium.mts.ru/" }
 };
 
 let activeTemplatePreset = null;
+let editingSubId = null;
 let selectedModalCard = "Без карты";
 
 function getUserCardLabels() {
@@ -1652,9 +1884,8 @@ async function submitCardModal() {
 
   if (isBackendOnline && API_BASE) {
     try {
-      const res = await fetch(`${API_BASE}/api/cards?user_id=${localState.user.id || 1}`, {
+      const res = await apiFetch("/api/cards", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ bank, last4, note })
       });
       if (res.ok) {
@@ -1685,17 +1916,23 @@ async function deleteUserCard(cardId) {
   showToast(`Карта ${removed.bank} *${removed.last4} удалена`);
 
   if (isBackendOnline && API_BASE) {
-    fetch(`${API_BASE}/api/cards/${encodeURIComponent(cardId)}?user_id=${localState.user.id || 1}`, { method: "DELETE" }).catch(() => {});
+    apiFetch(`/api/cards/${encodeURIComponent(cardId)}`, { method: "DELETE" }).catch(() => {});
   }
 }
 
 function renderModalCardPills() {
   const box = document.getElementById("subCardSelector");
   if (!box) return;
-  const labels = getUserCardLabels();
-  if (!labels.includes(selectedModalCard)) {
+  const labels = [...getUserCardLabels()];
+
+  // Если у редактируемой подписки указана карта из СМС или ранее удалённая — не теряем её
+  if (selectedModalCard && !labels.includes(selectedModalCard)) {
+    labels.unshift(selectedModalCard);
+  }
+  if (!selectedModalCard || !labels.includes(selectedModalCard)) {
     selectedModalCard = labels[0];
   }
+
   const pillsHtml = labels.map(card => `
     <button type="button" class="sub-card-pill ${card === selectedModalCard ? 'active' : ''}"
             onclick="selectModalCard('${card.replace(/'/g, "\\'")}')">${escapeHtml(card)}</button>
@@ -1728,8 +1965,10 @@ function openSubModal(tplId = null) {
   const modal = document.getElementById("subFormModal");
   if (!modal) return;
 
+  editingSubId = null;
   const todayIso = getTodayIso();
   const titleEl = document.getElementById("subModalTitle");
+  const submitBtn = document.getElementById("subModalSubmitBtn");
   const presetBox = document.getElementById("subPresetPreview");
   const customBox = document.getElementById("subCustomFields");
   const linkField = document.getElementById("subLinkField");
@@ -1743,6 +1982,7 @@ function openSubModal(tplId = null) {
   selectedModalCard = getUserCardLabels()[0];
   renderModalCardPills();
 
+  if (submitBtn) submitBtn.innerText = "Добавить подписку";
   if (trialInp) trialInp.checked = false;
   if (connectInp) connectInp.value = todayIso;
   if (billingInp) billingInp.value = addOneMonthIso(todayIso);
@@ -1779,7 +2019,48 @@ function openSubModal(tplId = null) {
   hapticImpact();
 }
 
+function openEditSubModal(subId) {
+  const sub = localState.subscriptions.find(s => String(s.id) === String(subId));
+  const modal = document.getElementById("subFormModal");
+  if (!sub || !modal) return;
+
+  editingSubId = sub.id;
+  activeTemplatePreset = null;
+
+  const titleEl = document.getElementById("subModalTitle");
+  const submitBtn = document.getElementById("subModalSubmitBtn");
+  const presetBox = document.getElementById("subPresetPreview");
+  const customBox = document.getElementById("subCustomFields");
+  const linkField = document.getElementById("subLinkField");
+  const nameInp = document.getElementById("subNameInput");
+  const priceInp = document.getElementById("subPriceInput");
+  const linkInp = document.getElementById("subLinkInput");
+  const trialInp = document.getElementById("subIsTrialInput");
+  const connectInp = document.getElementById("subConnectDate");
+  const billingInp = document.getElementById("subBillingDate");
+
+  if (titleEl) titleEl.innerText = "Редактировать подписку";
+  if (submitBtn) submitBtn.innerText = "Сохранить изменения";
+  if (presetBox) presetBox.style.display = "none";
+  if (customBox) customBox.style.display = "block";
+  if (linkField) linkField.style.display = "block";
+
+  if (nameInp) nameInp.value = sub.name || "";
+  if (priceInp) priceInp.value = String(sub.price || "");
+  if (linkInp) linkInp.value = sub.cancel_deeplink && sub.cancel_deeplink !== "#profile" ? sub.cancel_deeplink : "";
+  if (trialInp) trialInp.checked = Boolean(sub.is_trial);
+  if (connectInp) connectInp.value = sub.connected_date || getTodayIso();
+  if (billingInp) billingInp.value = sub.next_payment_date || addOneMonthIso(getTodayIso());
+
+  selectedModalCard = sub.card_name || getUserCardLabels()[0];
+  renderModalCardPills();
+
+  modal.classList.add("open");
+  hapticImpact();
+}
+
 function closeSubModal() {
+  editingSubId = null;
   const modal = document.getElementById("subFormModal");
   if (modal) modal.classList.remove("open");
 }
@@ -1797,6 +2078,55 @@ async function submitSubModal() {
     return;
   }
 
+  // РЕЖИМ РЕДАКТИРОВАНИЯ СУЩЕСТВУЮЩЕЙ ПОДПИСКИ
+  if (editingSubId !== null) {
+    const sub = localState.subscriptions.find(s => String(s.id) === String(editingSubId));
+    if (!sub) {
+      closeSubModal();
+      return;
+    }
+
+    const rawName = (document.getElementById("subNameInput")?.value || "").trim();
+    if (!rawName) {
+      showToast("Введите название подписки");
+      return;
+    }
+
+    const rawLink = (document.getElementById("subLinkInput")?.value || "").trim();
+    const updatedFields = {
+      name: rawName,
+      price,
+      card_name: selectedModalCard,
+      connected_date: connectDate,
+      next_payment_date: billingDate,
+      billing_day: billingDay,
+      is_trial: isTrial,
+      trial_hours_left: isTrial ? getTrialHoursLeft({ is_trial: true, next_payment_date: billingDate }) : null,
+      cancel_deeplink: rawLink || (sub.is_own_service ? "#profile" : "https://subcontrol.ru")
+    };
+
+    Object.assign(sub, updatedFields);
+    saveState();
+
+    if (isBackendOnline && API_BASE) {
+      try {
+        await apiFetch(`/api/subscriptions/${sub.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(updatedFields)
+        });
+      } catch (e) {}
+    }
+
+    closeSubModal();
+    renderFromLocalState();
+    if (localState.settings?.push_enabled) {
+      rescheduleAllNotifications(false);
+    }
+    showToast(`Подписка «${sub.name}» обновлена`);
+    return;
+  }
+
+  // РЕЖИМ СОЗДАНИЯ НОВОЙ ПОДПИСКИ
   let name, link, iconCode, colorHex;
   if (activeTemplatePreset) {
     name = isTrial ? `${activeTemplatePreset.name} (триал)` : activeTemplatePreset.name;
@@ -1834,9 +2164,8 @@ async function submitSubModal() {
 
   if (isBackendOnline && API_BASE) {
     try {
-      const res = await fetch(`${API_BASE}/api/subscriptions?user_id=${localState.user.id || 1}`, {
+      const res = await apiFetch("/api/subscriptions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(newSub)
       });
       if (res.ok) {
@@ -1880,6 +2209,9 @@ async function handleLogin() {
         const data = await res.json();
         localState.hasOnboarded = true;
         localState.authMode = "email";
+        if (data.access_token) {
+          localState.authToken = data.access_token;
+        }
         if (data.user) {
           localState.user = { ...localState.user, ...data.user };
         }
@@ -1887,6 +2219,11 @@ async function handleLogin() {
         applyProfileAndSettingsUI();
         showToast(data.message || "Добро пожаловать в SubControl!");
         switchTab("screen-home", 0);
+        return;
+      }
+      if (res.status === 400 || res.status === 401) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.detail || "Неверный email или пароль");
         return;
       }
     } catch (e) {}
@@ -1906,50 +2243,220 @@ async function handleLogin() {
   switchTab("screen-home", 0);
 }
 
-async function handleRegister() {
+function backToRegStep1() {
+  const step1 = document.getElementById("regStep1");
+  const step2 = document.getElementById("regStep2");
+  const titleEl = document.getElementById("regScreenTitle");
+  const codeInp = document.getElementById("regCodeInput");
+  if (step1) step1.style.display = "block";
+  if (step2) step2.style.display = "none";
+  if (titleEl) titleEl.innerText = "Регистрация";
+  if (codeInp) codeInp.value = "";
+  if (regResendInterval) {
+    clearInterval(regResendInterval);
+    regResendInterval = null;
+  }
+}
+
+function startRegResendTimer(seconds = 60) {
+  const btn = document.getElementById("regResendBtn");
+  if (!btn) return;
+  if (regResendInterval) clearInterval(regResendInterval);
+
+  let left = seconds;
+  btn.disabled = true;
+  btn.innerText = `Отправить повторно (${left} с)`;
+
+  regResendInterval = setInterval(() => {
+    left -= 1;
+    if (left <= 0) {
+      clearInterval(regResendInterval);
+      regResendInterval = null;
+      btn.disabled = false;
+      btn.innerText = "Отправить код ещё раз";
+    } else {
+      btn.innerText = `Отправить повторно (${left} с)`;
+    }
+  }, 1000);
+}
+
+async function handleSendRegCode() {
   const nameVal = (document.getElementById("regName")?.value || "").trim() || "Пользователь";
-  const email = (document.getElementById("regEmail")?.value || "").trim();
+  const email = (document.getElementById("regEmail")?.value || "").trim().toLowerCase();
   const password = (document.getElementById("regPass")?.value || "").trim();
   const confirm = (document.getElementById("regConfirm")?.value || "").trim();
 
-  if (!email) {
-    showToast("Введите Email");
+  if (!email || !email.includes("@")) {
+    showToast("Введите корректный Email");
     return;
   }
-  if (password && confirm && password !== confirm) {
+  if (password.length < 6) {
+    showToast("Пароль должен быть не короче 6 символов");
+    return;
+  }
+  if (password !== confirm) {
     showToast("Пароли не совпадают");
     return;
   }
-
-  if (API_BASE && !IS_NATIVE_APP && password) {
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email,
-          phone: "",
-          password,
-          confirm_password: confirm || password,
-          full_name: nameVal
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.user_id) localState.user.id = data.user_id;
-      }
-    } catch (e) {}
+  if (IS_NATIVE_APP || !API_BASE) {
+    showToast("Для отправки кода подтверждения нужен запущенный сервер. В APK доступен гостевой режим.");
+    return;
   }
 
-  localState.hasOnboarded = true;
-  localState.authMode = "email";
-  localState.user.full_name = nameVal;
-  localState.user.initials = computeInitials(nameVal);
-  localState.user.email = email;
-  saveState();
-  applyProfileAndSettingsUI();
-  showToast("Аккаунт создан! Защита бюджета включена.");
-  switchTab("screen-home", 0);
+  const sendBtn = document.getElementById("regSendCodeBtn");
+  if (sendBtn) {
+    sendBtn.disabled = true;
+    sendBtn.innerText = "Отправляем код...";
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/send-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, full_name: nameVal })
+    });
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      showToast(data.detail || "Не удалось отправить код на почту");
+      return;
+    }
+
+    const step1 = document.getElementById("regStep1");
+    const step2 = document.getElementById("regStep2");
+    const titleEl = document.getElementById("regScreenTitle");
+    const emailDisp = document.getElementById("regCodeEmailDisplay");
+    const hintEl = document.getElementById("regCodeDeliveryHint");
+    const codeInp = document.getElementById("regCodeInput");
+
+    if (step1) step1.style.display = "none";
+    if (step2) step2.style.display = "block";
+    if (titleEl) titleEl.innerText = "Подтверждение почты";
+    if (emailDisp) emailDisp.innerText = email;
+    if (hintEl) {
+      hintEl.innerText = data.delivery === "console"
+        ? "Режим разработки (SMTP_PASSWORD пустой): 6-значный код выведен в консоль сервера."
+        : "Письмо отправлено через Gmail. Проверьте входящие или папку «Спам». Код действует 10 минут.";
+    }
+    if (codeInp) {
+      codeInp.value = "";
+      setTimeout(() => codeInp.focus(), 100);
+    }
+
+    startRegResendTimer(data.cooldown_sec || 60);
+    showToast(data.message || `Код отправлен на ${email}`);
+  } catch (e) {
+    showToast("Сервер недоступен. Запустите uvicorn subcontrol_mvp_backend:app --port 8000");
+  } finally {
+    if (sendBtn) {
+      sendBtn.disabled = false;
+      sendBtn.innerText = "Получить код на почту";
+    }
+  }
+}
+
+async function handleResendRegCode() {
+  const nameVal = (document.getElementById("regName")?.value || "").trim() || "Пользователь";
+  const email = (document.getElementById("regEmail")?.value || "").trim().toLowerCase();
+  const btn = document.getElementById("regResendBtn");
+  if (!email) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerText = "Отправляем...";
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/send-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, full_name: nameVal })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.detail || "Подождите немного перед повторной отправкой");
+      if (btn) {
+        btn.disabled = false;
+        btn.innerText = "Отправить код ещё раз";
+      }
+      return;
+    }
+    startRegResendTimer(data.cooldown_sec || 60);
+    showToast(data.message || "Новый код отправлен на почту");
+  } catch (e) {
+    showToast("Ошибка соединения с сервером");
+    if (btn) {
+      btn.disabled = false;
+      btn.innerText = "Отправить код ещё раз";
+    }
+  }
+}
+
+async function handleConfirmRegister() {
+  const nameVal = (document.getElementById("regName")?.value || "").trim() || "Пользователь";
+  const email = (document.getElementById("regEmail")?.value || "").trim().toLowerCase();
+  const password = (document.getElementById("regPass")?.value || "").trim();
+  const confirm = (document.getElementById("regConfirm")?.value || "").trim();
+  const code = (document.getElementById("regCodeInput")?.value || "").replace(/\D/g, "");
+
+  if (code.length !== 6) {
+    showToast("Введите 6-значный код из письма");
+    return;
+  }
+
+  const confirmBtn = document.getElementById("regConfirmBtn");
+  if (confirmBtn) {
+    confirmBtn.disabled = true;
+    confirmBtn.innerText = "Проверяем код...";
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        phone: "",
+        password,
+        confirm_password: confirm,
+        full_name: nameVal,
+        code
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detail = typeof data.detail === "string"
+        ? data.detail
+        : "Неверный код или некорректные данные";
+      showToast(detail);
+      return;
+    }
+
+    localState.hasOnboarded = true;
+    localState.authMode = "email";
+    if (data.access_token) {
+      localState.authToken = data.access_token;
+    }
+    if (data.user) {
+      localState.user = { ...localState.user, ...data.user };
+    } else {
+      localState.user.full_name = nameVal;
+      localState.user.initials = computeInitials(nameVal);
+      localState.user.email = email;
+    }
+    saveState();
+    backToRegStep1();
+    applyProfileAndSettingsUI();
+    showToast(data.message || "Почта подтверждена! Аккаунт создан.");
+    switchTab("screen-home", 0);
+  } catch (e) {
+    showToast("Ошибка соединения с сервером");
+  } finally {
+    if (confirmBtn) {
+      confirmBtn.disabled = false;
+      confirmBtn.innerText = "Подтвердить и создать аккаунт";
+    }
+  }
 }
 
 async function toggleSwitch(el) {
@@ -2015,11 +2522,160 @@ async function upgradePremium() {
   rescheduleAllNotifications(false);
 
   if (isBackendOnline && API_BASE) {
-    fetch(`${API_BASE}/api/profile/upgrade-premium?user_id=${localState.user.id || 1}`, { method: "POST" }).catch(() => {});
+    apiFetch("/api/profile/upgrade-premium", { method: "POST" }).catch(() => {});
   }
 
   showToast("SubControl Без рекламы (99 ₽/мес) подключён и добавлен в список подписок!");
 }
+
+
+// ==========================================================
+// АНИМИРОВАННЫЙ SPLASH SCREEN, СВАЙП МОДАЛОК И УСТАНОВКА НА IPHONE
+// ==========================================================
+function hideSplashScreen() {
+  const splash = document.getElementById("appSplash");
+  if (!splash) return;
+  setTimeout(() => {
+    splash.classList.add("hidden");
+    setTimeout(() => {
+      if (splash.parentNode) splash.style.display = "none";
+    }, 480);
+  }, 1300);
+}
+
+function setupModalSwipeToClose() {
+  const modalClosers = {
+    yearCalendarModal: closeYearCalendarModal,
+    subFormModal: closeSubModal,
+    cardFormModal: closeCardModal,
+    editProfileModal: closeEditProfileModal,
+    googleLinkModal: closeGoogleLinkModal,
+    installAppModal: closeInstallAppModal
+  };
+
+  Object.entries(modalClosers).forEach(([modalId, closeFn]) => {
+    const overlay = document.getElementById(modalId);
+    if (!overlay) return;
+    const sheet = overlay.querySelector(".tg-cal-sheet, .sub-modal-sheet");
+    if (!sheet) return;
+
+    let startY = 0;
+    let deltaY = 0;
+    let armed = false;
+    let dragging = false;
+
+    sheet.addEventListener("touchstart", (e) => {
+      const scrollable = sheet.querySelector(".tg-months-scroll") || sheet;
+      const inHeader = Boolean(e.target.closest(".tg-cal-grabber, .tg-cal-header, .sub-modal-header"));
+      if (!inHeader && scrollable.scrollTop > 1) {
+        armed = false;
+        return;
+      }
+      startY = e.touches[0].clientY;
+      deltaY = 0;
+      armed = true;
+      dragging = false;
+    }, { passive: true });
+
+    sheet.addEventListener("touchmove", (e) => {
+      if (!armed) return;
+      deltaY = e.touches[0].clientY - startY;
+      if (deltaY > 6) {
+        if (!dragging) {
+          dragging = true;
+          sheet.classList.add("is-dragging");
+        }
+        sheet.style.transform = `translateY(${deltaY}px)`;
+      } else if (deltaY < -6 && !dragging) {
+        // Пользователь листает список вниз — не перехватываем жест
+        armed = false;
+      }
+    }, { passive: true });
+
+    const finishDrag = () => {
+      if (!armed && !dragging) return;
+      const shouldClose = dragging && deltaY > 85;
+      armed = false;
+      dragging = false;
+      sheet.classList.remove("is-dragging");
+      sheet.style.transform = "";
+      if (shouldClose) {
+        closeFn();
+      }
+      deltaY = 0;
+    };
+
+    sheet.addEventListener("touchend", finishDrag, { passive: true });
+    sheet.addEventListener("touchcancel", finishDrag, { passive: true });
+  });
+}
+
+function renderIosInstallBanner() {
+  const box = document.getElementById("iosInstallBanner");
+  const profileBtn = document.getElementById("installAppProfileBtn");
+
+  if (profileBtn && (IS_NATIVE_APP || IS_STANDALONE_PWA)) {
+    profileBtn.style.display = "none";
+  }
+
+  if (!box) return;
+  const dismissed = localStorage.getItem(IOS_BANNER_DISMISSED_KEY) === "1";
+
+  if (IS_IOS && !IS_STANDALONE_PWA && !IS_NATIVE_APP && !dismissed) {
+    box.innerHTML = `
+      <div class="ios-install-banner">
+        <div class="ios-banner-text">
+          <b>Установите на iPhone</b> — работает как обычное приложение без браузера
+        </div>
+        <div class="ios-banner-actions">
+          <button type="button" class="ios-banner-btn" onclick="openInstallAppModal()">Как?</button>
+          <button type="button" class="ios-banner-close" onclick="dismissIosInstallBanner()" title="Скрыть">✕</button>
+        </div>
+      </div>
+    `;
+  } else {
+    box.innerHTML = "";
+  }
+}
+
+function dismissIosInstallBanner() {
+  try { localStorage.setItem(IOS_BANNER_DISMISSED_KEY, "1"); } catch (e) {}
+  renderIosInstallBanner();
+}
+
+function openInstallAppModal() {
+  const modal = document.getElementById("installAppModal");
+  if (!modal) return;
+  const nativeWrap = document.getElementById("installNativePromptWrap");
+  if (nativeWrap) {
+    nativeWrap.style.display = deferredInstallPrompt ? "block" : "none";
+  }
+  modal.classList.add("open");
+  hapticImpact();
+}
+
+function closeInstallAppModal() {
+  const modal = document.getElementById("installAppModal");
+  if (modal) modal.classList.remove("open");
+}
+
+async function triggerNativeInstallPrompt() {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  try {
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice && choice.outcome === "accepted") {
+      showToast("SubControl установлен на экран «Домой»!");
+      closeInstallAppModal();
+    }
+  } catch (e) {}
+  deferredInstallPrompt = null;
+}
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+});
 
 // ==========================================================
 // ИНИЦИАЛИЗАЦИЯ ПРИ ЗАГРУЗКЕ
@@ -2027,6 +2683,8 @@ async function upgradePremium() {
 function initApp() {
   if (IS_NATIVE_APP) {
     document.body.classList.add("is-native");
+  } else if (IS_STANDALONE_PWA) {
+    document.body.classList.add("is-ios-standalone");
   }
 
   if (tg && tg.initDataUnsafe) {
@@ -2053,7 +2711,11 @@ function initApp() {
   checkDateRollover();
   applyProfileAndSettingsUI();
   renderProfileCards();
+  renderIosInstallBanner();
   setupCalendarScrollInteractions();
+  setupModalSwipeToClose();
+  loadAuthConfig();
+  hideSplashScreen();
 
   // Живое обновление имени в превью при вводе в модалке редактирования
   const editNameInp = document.getElementById("editProfileNameInput");

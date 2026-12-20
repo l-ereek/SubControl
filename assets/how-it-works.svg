@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 205" width="1200" height="205" role="img" aria-label="Как работает SubControl">
+  <defs>
+    <linearGradient id="stepBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0E1420"/>
+      <stop offset="100%" stop-color="#0A0E17"/>
+    </linearGradient>
+    <filter id="pulseGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3.5" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <style>
+      @keyframes travel1 {
+        0% { cx: 266; opacity: 0; }
+        15% { opacity: 1; }
+        85% { opacity: 1; }
+        100% { cx: 320; opacity: 0; }
+      }
+      @keyframes travel2 {
+        0% { cx: 566; opacity: 0; }
+        15% { opacity: 1; }
+        85% { opacity: 1; }
+        100% { cx: 620; opacity: 0; }
+      }
+      @keyframes travel3 {
+        0% { cx: 866; opacity: 0; }
+        15% { opacity: 1; }
+        85% { opacity: 1; }
+        100% { cx: 920; opacity: 0; }
+      }
+      .p1 { animation: travel1 2.2s linear infinite; }
+      .p2 { animation: travel2 2.2s linear infinite 0.55s; }
+      .p3 { animation: travel3 2.2s linear infinite 1.1s; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="205" rx="20" fill="#090D14" stroke="#1A2433" stroke-width="1.4"/>
+
+  <line x1="266" y1="102" x2="320" y2="102" stroke="#1E3A34" stroke-width="2.5" stroke-dasharray="5 5"/>
+  <line x1="566" y1="102" x2="620" y2="102" stroke="#1E3A34" stroke-width="2.5" stroke-dasharray="5 5"/>
+  <line x1="866" y1="102" x2="920" y2="102" stroke="#1E3A34" stroke-width="2.5" stroke-dasharray="5 5"/>
+
+  <circle class="p1" cx="266" cy="102" r="4.5" fill="#00E676" filter="url(#pulseGlow)"/>
+  <circle class="p2" cx="566" cy="102" r="4.5" fill="#34D399" filter="url(#pulseGlow)"/>
+  <circle class="p3" cx="866" cy="102" r="4.5" fill="#00E676" filter="url(#pulseGlow)"/>
+
+  <!-- Step 1 -->
+  <g>
+    <rect x="24" y="24" width="242" height="157" rx="16" fill="url(#stepBg)" stroke="#1E2D3D" stroke-width="1.2"/>
+    <rect x="44" y="42" width="40" height="24" rx="12" fill="#0F3D31"/>
+    <text x="64" y="58" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#00E676">01</text>
+    <text x="44" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#F8FAFC">Сбор подписок</text>
+    <text x="44" y="122" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B96A9">Шаблоны в 2 клика или</text>
+    <text x="44" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B96A9">локальный парсер СМС</text>
+    <text x="44" y="162" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#34D399">Без доступа к счетам</text>
+  </g>
+
+  <!-- Step 2 -->
+  <g>
+    <rect x="320" y="24" width="246" height="157" rx="16" fill="url(#stepBg)" stroke="#1E2D3D" stroke-width="1.2"/>
+    <rect x="340" y="42" width="40" height="24" rx="12" fill="#0F3D31"/>
+    <text x="360" y="58" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#00E676">02</text>
+    <text x="340" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#F8FAFC">Единый календарь</text>
+    <text x="340" y="122" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B96A9">Все карты в одном окне</text>
+    <text x="340" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B96A9">и реальный чек за год</text>
+    <text x="340" y="162" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#34D399">Прогноз + редактирование</text>
+  </g>
+
+  <!-- Step 3 -->
+  <g>
+    <rect x="620" y="24" width="246" height="157" rx="16" fill="url(#stepBg)" stroke="#1E2D3D" stroke-width="1.2"/>
+    <rect x="640" y="42" width="40" height="24" rx="12" fill="#3B1820"/>
+    <text x="660" y="58" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#F87171">03</text>
+    <text x="640" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#F8FAFC">Push до списания</text>
+    <text x="640" y="122" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B96A9">Уведомление за 12–72 ч</text>
+    <text x="640" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8B96A9">и таймер бесплатных триалов</text>
+    <text x="640" y="162" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#FCA5A5">До, а не постфактум</text>
+  </g>
+
+  <!-- Step 4 -->
+  <g>
+    <rect x="920" y="24" width="256" height="157" rx="16" fill="#0B271F" stroke="#00E676" stroke-opacity="0.55" stroke-width="1.3"/>
+    <rect x="940" y="42" width="40" height="24" rx="12" fill="#00E676"/>
+    <text x="960" y="58" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="800" fill="#061710">04</text>
+    <text x="940" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="700" fill="#FFFFFF">Деньги у тебя</text>
+    <text x="940" y="122" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#A7F3D0">Переход на отмену в 1 клик</text>
+    <text x="940" y="140" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" fill="#A7F3D0">и счётчик сэкономленного</text>
+    <text x="940" y="162" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#00E676">Экономия 500–1 500 ₽/мес</text>
+  </g>
+</svg>

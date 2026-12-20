@@ -1,16 +1,19 @@
 {
   "name": "subcontrol-mvp",
-  "version": "2.0.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "SubControl — сервис контроля подписок (Android APK + PWA)",
+  "description": "SubControl — сервис контроля подписок (Android APK + iPhone PWA / iOS + FastAPI)",
   "scripts": {
     "cap:add": "npx cap add android",
-    "cap:assets": "npx capacitor-assets generate --android",
-    "cap:sync": "npx cap sync android"
+    "cap:add:ios": "npx cap add ios",
+    "cap:assets": "npx capacitor-assets generate --android --ios",
+    "cap:sync": "npx cap sync android",
+    "cap:sync:ios": "npx cap sync ios"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
     "@capacitor/core": "^6.2.0",
+    "@capacitor/ios": "^6.2.0",
     "@capacitor/local-notifications": "^6.1.1",
     "@capacitor/splash-screen": "^6.0.3",
     "@capacitor/status-bar": "^6.0.2"

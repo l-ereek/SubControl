@@ -5,15 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>SubControl</title>
   <meta name="theme-color" content="#0A0D14" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="SubControl" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="format-detection" content="telephone=no" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="apple-touch-icon" href="icons/icon-512.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="icons/icon-512.png" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -32,6 +37,47 @@
 
   <!-- Мобильный фрейм SubControl -->
   <div class="phone-frame">
+    <!-- АНИМИРОВАННЫЙ ЭКРАН ЗАГРУЗКИ (SPLASH SCREEN) -->
+    <div id="appSplash" class="app-splash" aria-hidden="true">
+      <div class="splash-ambient"></div>
+      <div class="splash-content">
+        <div class="splash-logo-card">
+          <svg class="splash-logo-svg" viewBox="0 0 140 145" fill="none">
+            <ellipse cx="70" cy="132" rx="50" ry="7" fill="#061D17"/>
+            <g class="sp-stack sp-stack-1">
+              <path d="M32 104V83C32 83 20 78 18 86C16 94 32 96 32 96" stroke="#00E676" stroke-width="2.5" fill="#00E676" fill-opacity="0.38"/>
+              <rect x="19" y="104" width="26" height="24" rx="4" fill="#fffa7a" stroke="#072623" stroke-width="2"/>
+              <line x1="19" y1="112" x2="45" y2="112" stroke="#072623" stroke-width="2"/>
+              <line x1="19" y1="120" x2="45" y2="120" stroke="#072623" stroke-width="2"/>
+            </g>
+            <g class="sp-stack sp-stack-2">
+              <g class="sp-sprout">
+                <path d="M70 52C70 52 46 40 48 26C50 12 70 35 70 35" fill="#00E676" fill-opacity="0.72" stroke="#072623" stroke-width="2"/>
+                <path d="M70 43C70 43 94 31 92 17C90 3 70 26 70 26" fill="#00E676" fill-opacity="0.92" stroke="#072623" stroke-width="2"/>
+                <path d="M70 72V25" stroke="#00E676" stroke-width="3.2" stroke-linecap="round"/>
+              </g>
+              <rect x="55" y="72" width="30" height="56" rx="5" fill="#fffb9e" stroke="#072623" stroke-width="2"/>
+              <line x1="55" y1="83" x2="85" y2="83" stroke="#072623" stroke-width="2"/>
+              <line x1="55" y1="94" x2="85" y2="94" stroke="#072623" stroke-width="2"/>
+              <line x1="55" y1="105" x2="85" y2="105" stroke="#072623" stroke-width="2"/>
+              <line x1="55" y1="116" x2="85" y2="116" stroke="#072623" stroke-width="2"/>
+            </g>
+            <g class="sp-stack sp-stack-3">
+              <path d="M108 90V64C108 64 123 58 121 69C119 80 108 79 108 79" fill="#00E676" fill-opacity="0.52" stroke="#072623" stroke-width="2"/>
+              <rect x="95" y="90" width="26" height="38" rx="4" fill="#fffa7a" stroke="#072623" stroke-width="2"/>
+              <line x1="95" y1="99" x2="121" y2="99" stroke="#072623" stroke-width="2"/>
+              <line x1="95" y1="108" x2="121" y2="108" stroke="#072623" stroke-width="2"/>
+              <line x1="95" y1="117" x2="121" y2="117" stroke="#072623" stroke-width="2"/>
+            </g>
+          </svg>
+        </div>
+        <div class="splash-brand">Sub<span>Control</span></div>
+        <div class="splash-tagline">контроль твоих подписок</div>
+        <div class="splash-loader">
+          <div class="splash-loader-bar"></div>
+        </div>
+      </div>
+    </div>
     <!-- Статус-бар (только для ПК-превью, на телефоне скрыт) -->
     <div class="status-bar">
       <span class="status-time" id="statusBarTime">09:41</span>
@@ -102,7 +148,11 @@
           <small>Без регистрации • данные сохранятся на телефоне</small>
         </button>
 
-        <button class="auth-google-btn" onclick="openGoogleLinkModal('login')">
+        <!-- Настоящая кнопка Google Identity Services (показывается, когда настроен GOOGLE_CLIENT_ID) -->
+        <div id="googleLoginRealBtn" class="google-gsi-slot" style="display: none;"></div>
+
+        <!-- Резервная кнопка (если GOOGLE_CLIENT_ID ещё не задан или локальный режим) -->
+        <button id="googleLoginFallbackBtn" class="auth-google-btn" onclick="openGoogleLinkModal('login')">
           <svg width="18" height="18" viewBox="0 0 24 24">
             <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/>
             <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"/>
@@ -159,20 +209,58 @@
       </div>
 
       <div class="auth-sheet">
-        <div class="auth-title">Регистрация</div>
-        <div class="auth-input-wrap">
-          <input id="regName" class="auth-input" type="text" placeholder="Ваше имя" />
+        <div class="auth-title" id="regScreenTitle">Регистрация</div>
+
+        <!-- Шаг 1: ввод данных и отправка 6-значного кода на почту -->
+        <div id="regStep1">
+          <div class="auth-input-wrap">
+            <input id="regName" class="auth-input" type="text" placeholder="Ваше имя" />
+          </div>
+          <div class="auth-input-wrap">
+            <input id="regEmail" class="auth-input" type="email" placeholder="Email (например, name@gmail.com)" />
+          </div>
+          <div class="auth-input-wrap">
+            <input id="regPass" class="auth-input" type="password" placeholder="Пароль (от 6 символов)" />
+          </div>
+          <div class="auth-input-wrap">
+            <input id="regConfirm" class="auth-input" type="password" placeholder="Повторите пароль" />
+          </div>
+          <button id="regSendCodeBtn" class="auth-submit-btn" style="margin-top: 8px;" onclick="handleSendRegCode()">
+            Получить код на почту
+          </button>
         </div>
-        <div class="auth-input-wrap">
-          <input id="regEmail" class="auth-input" type="email" placeholder="Email" />
+
+        <!-- Шаг 2: ввод 6-значного кода подтверждения -->
+        <div id="regStep2" style="display: none;">
+          <div class="reg-code-info">
+            Мы отправили 6-значный код на<br/>
+            <strong id="regCodeEmailDisplay"></strong>
+          </div>
+          <div id="regCodeDeliveryHint" class="reg-code-hint">
+            Проверьте входящие или папку «Спам». Код действует 10 минут.
+          </div>
+
+          <div class="auth-input-wrap">
+            <input id="regCodeInput" class="auth-input reg-code-input" type="text"
+                   inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                   placeholder="000000"
+                   oninput="this.value = this.value.replace(/\D/g, '').slice(0, 6)"
+                   onkeydown="if(event.key==='Enter') handleConfirmRegister()" />
+          </div>
+
+          <button id="regConfirmBtn" class="auth-submit-btn" onclick="handleConfirmRegister()">
+            Подтвердить и создать аккаунт
+          </button>
+
+          <div class="reg-code-actions">
+            <button id="regResendBtn" type="button" class="reg-link-btn" onclick="handleResendRegCode()" disabled>
+              Отправить повторно (60 с)
+            </button>
+            <button type="button" class="reg-link-btn" onclick="backToRegStep1()">
+              Изменить email
+            </button>
+          </div>
         </div>
-        <div class="auth-input-wrap">
-          <input id="regPass" class="auth-input" type="password" placeholder="Пароль" />
-        </div>
-        <div class="auth-input-wrap">
-          <input id="regConfirm" class="auth-input" type="password" placeholder="Повторите пароль" />
-        </div>
-        <button class="auth-submit-btn" style="margin-top: 8px;" onclick="handleRegister()">Зарегистрироваться</button>
 
         <div class="auth-switch">
           Уже есть аккаунт? <span onclick="openAuthScreen('screen-login')">Войти</span>
@@ -226,7 +314,8 @@
           </div>
         </div>
 
-        <!-- Плашки триала и лимита -->
+        <!-- Плашки триала, лимита и установки на iPhone -->
+        <div id="iosInstallBanner"></div>
         <div id="urgentTrialContainer"></div>
         <div id="limitWarnContainer"></div>
 
@@ -242,7 +331,7 @@
     <!-- ЭКРАН 4: КАЛЕНДАРЬ -->
     <div id="screen-calendar" class="screen">
       <div class="app-pad">
-        <div class="top-header" style="margin-bottom: 14px;">
+        <div class="top-header">
           <div class="page-title">Календарь</div>
           <button class="header-icon-btn" onclick="openYearCalendarModal()" title="Выбрать дату и год">
             <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -288,7 +377,7 @@
     <!-- ЭКРАН 5: ШАБЛОНЫ -->
     <div id="screen-templates" class="screen">
       <div class="app-pad">
-        <div class="top-header" style="margin-bottom: 16px;">
+        <div class="top-header">
           <div class="page-title">Добавить</div>
         </div>
 
@@ -321,7 +410,7 @@
         <div id="templateCategories" class="cat-list">
           <div class="cat-row" onclick="openSubModal(1)">
             <span>Яндекс Плюс</span>
-            <span class="cat-price">399 ₽ <span class="cat-chevron">›</span></span>
+            <span class="cat-price">449 ₽ <span class="cat-chevron">›</span></span>
           </div>
           <div class="cat-row" onclick="openSubModal(2)">
             <span>Telegram Premium</span>
@@ -329,15 +418,15 @@
           </div>
           <div class="cat-row" onclick="openSubModal(3)">
             <span>ВК Музыка</span>
-            <span class="cat-price">99 ₽ <span class="cat-chevron">›</span></span>
+            <span class="cat-price">199 ₽ <span class="cat-chevron">›</span></span>
           </div>
           <div class="cat-row" onclick="openSubModal(4)">
             <span>СберПрайм</span>
-            <span class="cat-price">149 ₽ <span class="cat-chevron">›</span></span>
+            <span class="cat-price">399 ₽ <span class="cat-chevron">›</span></span>
           </div>
           <div class="cat-row" onclick="openSubModal(6)">
             <span>МТС Premium</span>
-            <span class="cat-price">249 ₽ <span class="cat-chevron">›</span></span>
+            <span class="cat-price">349 ₽ <span class="cat-chevron">›</span></span>
           </div>
           <div class="cat-row" onclick="openSubModal(5)">
             <span>Иви</span>
@@ -350,14 +439,8 @@
     <!-- ЭКРАН 6: ПРОФИЛЬ И НАСТРОЙКИ -->
     <div id="screen-profile" class="screen">
       <div class="app-pad">
-        <div class="profile-top-header">
-          <button class="header-icon-btn profile-edit-left" onclick="openEditProfileModal()" title="Редактировать профиль">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-            </svg>
-          </button>
-          <div class="page-title profile-title">Профиль</div>
+        <div class="top-header">
+          <div class="page-title">Профиль</div>
           <button class="header-icon-btn" onclick="openAuthScreen('screen-login')" title="Экран входа">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
@@ -445,6 +528,15 @@
                 oninput="updateSliderUI(this, 'lblLimit', ' ₽', true)" />
         </div>
 
+        <button type="button" id="installAppProfileBtn" class="install-app-btn" onclick="openInstallAppModal()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <path d="M5 20h14"/>
+          </svg>
+          <span>Установить на iPhone / телефон</span>
+        </button>
+
         <button type="button" class="test-push-btn" onclick="sendTestPushNotification()">
           Проверить пуш-уведомление
         </button>
@@ -495,7 +587,7 @@
           <div id="subPresetIcon" class="sub-preset-icon">Я</div>
           <div>
             <div id="subPresetName" class="sub-preset-name">Яндекс Плюс</div>
-            <div id="subPresetPrice" class="sub-preset-price">399 ₽ / мес</div>
+            <div id="subPresetPrice" class="sub-preset-price">449 ₽ / мес</div>
           </div>
         </div>
 
@@ -508,7 +600,7 @@
 
         <div class="sub-field">
           <label class="sub-label" for="subPriceInput">Стоимость в месяц (₽)</label>
-          <input id="subPriceInput" class="sub-input" type="number" min="1" placeholder="399" />
+          <input id="subPriceInput" class="sub-input" type="number" min="1" placeholder="449" />
         </div>
 
         <div class="sub-field" id="subLinkField">
@@ -537,7 +629,7 @@
           <div id="subCardSelector" class="sub-card-pills"></div>
         </div>
 
-        <button class="sub-submit-btn" onclick="submitSubModal()">Добавить подписку</button>
+        <button id="subModalSubmitBtn" class="sub-submit-btn" onclick="submitSubModal()">Добавить подписку</button>
       </div>
     </div>
 
@@ -638,20 +730,72 @@
         </div>
 
         <p class="google-modal-desc">
-          Все локальные подписки, карты и настройки с телефона сохранятся и будут привязаны к вашему Google-аккаунту.
+          Все локальные подписки, карты и настройки сохранятся и привяжутся к вашему реальному Google-аккаунту.
         </p>
 
-        <div class="sub-field">
-          <label class="sub-label" for="googleEmailInput">Google Email</label>
-          <input id="googleEmailInput" class="sub-input" type="email" placeholder="yourname@gmail.com" />
+        <!-- Блок настоящей авторизации через Google Identity Services -->
+        <div id="googleModalRealWrap" style="display: none;">
+          <div id="googleModalRealBtn" class="google-gsi-slot modal-slot"></div>
         </div>
 
-        <div class="sub-field">
-          <label class="sub-label" for="googleNameInput">Имя аккаунта</label>
-          <input id="googleNameInput" class="sub-input" type="text" placeholder="Ваше имя" />
+        <!-- Подсказка, если Google OAuth не настроен -->
+        <div id="googleModalStatusHint" class="google-status-note" style="display: none;"></div>
+
+        <!-- Резервная форма (только если на сервере включён ALLOW_DEV_GOOGLE_LINK=true) -->
+        <div id="googleModalDevForm">
+          <div class="sub-field">
+            <label class="sub-label" for="googleEmailInput">Google Email</label>
+            <input id="googleEmailInput" class="sub-input" type="email" placeholder="yourname@gmail.com" />
+          </div>
+
+          <div class="sub-field">
+            <label class="sub-label" for="googleNameInput">Имя аккаунта</label>
+            <input id="googleNameInput" class="sub-input" type="text" placeholder="Ваше имя" />
+          </div>
+
+          <button class="sub-submit-btn" onclick="submitGoogleLink()">Привязать и сохранить данные</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- МОДАЛКА: УСТАНОВКА НА IPHONE / ТЕЛЕФОН (PWA) -->
+    <div id="installAppModal" class="tg-cal-overlay" onclick="if(event.target === this) closeInstallAppModal()">
+      <div class="sub-modal-sheet">
+        <div class="tg-cal-grabber"></div>
+        <div class="sub-modal-header">
+          <span class="sub-modal-title">Установить SubControl</span>
+          <button class="tg-close-btn" onclick="closeInstallAppModal()" title="Закрыть">✕</button>
         </div>
 
-        <button class="sub-submit-btn" onclick="submitGoogleLink()">Привязать и сохранить данные</button>
+        <p class="google-modal-desc" id="installModalLead">
+          Приложение установится на экран «Домой» с фирменной иконкой, будет открываться на весь экран без браузерной строки и работать офлайн.
+        </p>
+
+        <div id="installNativePromptWrap" style="display: none; margin-bottom: 14px;">
+          <button type="button" class="sub-submit-btn" onclick="triggerNativeInstallPrompt()">
+            Установить в 1 клик
+          </button>
+        </div>
+
+        <div class="ios-steps-card">
+          <div class="ios-steps-title">Для iPhone (Safari):</div>
+          <div class="ios-step">
+            <span class="ios-step-num">1</span>
+            <span>Откройте сайт в <b>Safari</b> и нажмите кнопку <b>«Поделиться»</b> (квадрат со стрелкой вверх внизу экрана).</span>
+          </div>
+          <div class="ios-step">
+            <span class="ios-step-num">2</span>
+            <span>Прокрутите меню вниз и выберите <b>«На экран „Домой“»</b>.</span>
+          </div>
+          <div class="ios-step">
+            <span class="ios-step-num">3</span>
+            <span>Нажмите <b>«Добавить»</b> в правом верхнем углу — SubControl появится среди приложений.</span>
+          </div>
+        </div>
+
+        <button type="button" class="test-push-btn" style="margin-top: 14px; margin-bottom: 0;" onclick="closeInstallAppModal()">
+          Понятно
+        </button>
       </div>
     </div>
 

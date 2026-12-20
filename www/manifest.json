@@ -1,14 +1,27 @@
 {
+  "id": "./",
   "name": "SubControl — контроль подписок",
   "short_name": "SubControl",
   "description": "Идеальный сервис для расставаний с ненужными подписками",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#07221D",
   "theme_color": "#0A0D14",
   "lang": "ru",
+  "categories": [
+    "finance",
+    "productivity",
+    "utilities"
+  ],
   "icons": [
+    {
+      "src": "icons/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "icons/icon-192.png",
       "sizes": "192x192",
